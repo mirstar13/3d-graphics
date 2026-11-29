@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -348,6 +349,13 @@ func (r *TerminalRenderer) prepareScene(scene *engine.Scene) []*engine.SceneNode
 	nodes := scene.GetRenderableNodes()
 	for _, node := range nodes {
 		node.Transform.GetWorldMatrix()
+	}
+	if r.ShadowRenderer != nil {
+		for light := range r.ShadowRenderer.ShadowMaps {
+			if r.LightingSystem == nil || !light.IsEnabled || !slices.Contains(r.LightingSystem.Lights, light) {
+				delete(r.ShadowRenderer.ShadowMaps, light)
+			}
+		}
 	}
 	if r.LightingSystem != nil {
 		r.LightingSystem.SetCamera(scene.Camera)

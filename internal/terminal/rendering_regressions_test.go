@@ -131,3 +131,27 @@ func TestPointVisibilityAndDegenerateLine(t *testing.T) {
 		t.Fatal("zero-length visible line disappeared")
 	}
 }
+
+func TestShadowMapLifetime(t *testing.T) {
+	r := NewTerminalRenderer(bufio.NewWriter(io.Discard), 8, 8)
+	r.ShadowRenderer = engine.NewSimpleShadowRenderer(8)
+	scene := engine.NewScene()
+	ls := engine.NewLightingSystem(scene.Camera)
+	r.SetLightingSystem(ls)
+	keep := engine.NewLight(1, 2, 3, engine.ColorWhite, 1)
+	ls.Lights = []*engine.Light{keep}
+	r.RenderScene(scene)
+	initial := r.ShadowRenderer.ShadowMaps[keep]
+	for range 4 {
+		ls.Lights = []*engine.Light{keep, engine.NewLight(2, 3, 4, engine.ColorWhite, 1)}
+		r.RenderScene(scene)
+		if maps := r.ShadowRenderer.ShadowMaps; len(maps) != 2 || initial == nil || maps[keep] != initial {
+			t.Fatal("shadow maps should follow current lights and reuse surviving buffers")
+		}
+	}
+	r.SetLightingSystem(nil)
+	r.RenderScene(scene)
+	if len(r.ShadowRenderer.ShadowMaps) != 0 {
+		t.Fatal("removed lighting system retained shadow maps")
+	}
+}
