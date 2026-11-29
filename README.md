@@ -391,7 +391,17 @@ Gameplay runs deterministic Physics Playground and Switch Room replays and
 compares centered and full-grid viewports. Maximize your terminal or use its
 fullscreen shortcut before running `--live`. Use a smaller font to test a
 denser grid. `--grid 320x120` reproduces a grid in a headless run. The game
-itself accepts `-fill-terminal` to render across its available cells.
+itself accepts `-fill-terminal`. The **Fullscreen terminal** setting also
+saves this choice for demos, project games, and editor Play. The scene fills
+the available grid on resize. HUD rows and one column for wrap prevention
+are reserved. Adaptive quality can reduce the internal raster while keeping
+the displayed viewport at the same size.
+
+Paced fullscreen Switch Room replays use the game's newest-frame presenter.
+Use `--presenter tea` or `--presenter latest` to compare terminal delivery
+with identical scene and filter settings. The Go benchmark accepts the same
+choice as `-presenter`. To isolate adaptive quality, pass `-presenter latest`
+to both runs and add `-adaptive` to the second.
 
 Open `report.html` under the printed `.cache/` results directory for the
 matrix heatmaps and optional frame breakdowns. `repetitions.csv` and raw

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mirstar13/go-3d-graphics/internal/perfclock"
+	"github.com/mirstar13/go-3d-graphics/internal/terminal"
 )
 
 type replayView string
@@ -35,7 +37,15 @@ type replaySubmission struct {
 	size     int
 }
 
+type numberedView struct {
+	id   int
+	view projectView
+}
+
 type replayPresentation struct {
+	latest        *terminal.LatestFrame[numberedView]
+	width, height int
+
 	*os.File
 	program              *tea.Program
 	done                 chan struct{}
@@ -68,7 +78,35 @@ func startReplayPresentation(ctx context.Context, live bool, fps, columns, rows 
 	return p
 }
 
+// startLatestReplay uses the game's row writer and single pending frame slot.
+func startLatestReplay(sink io.Writer, width, height int) *replayPresentation {
+	p := &replayPresentation{width: width, height: height, notify: make(chan struct{}, 1), submissions: make(map[int]replaySubmission)}
+	meter := &timedBenchmarkWriter{writer: sink}
+	output := projectViewWriter{writer: bufio.NewWriter(meter)}
+	p.latest = terminal.NewLatestFrame(func(f numberedView) {
+		meter.bytes, meter.elapsed = 0, 0
+		err := output.write(f.view)
+		finished := perfclock.Now()
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if err != nil {
+			p.err = err
+		} else {
+			p.submissions[f.id] = replaySubmission{finished, meter.elapsed, meter.bytes}
+		}
+		select {
+		case p.notify <- struct{}{}:
+		default:
+		}
+	})
+	return p
+}
+
 func (p *replayPresentation) resize(columns, rows int) {
+	if p.latest != nil {
+		p.width, p.height = columns, rows
+		return
+	}
 	p.program.Send(tea.WindowSizeMsg{Width: columns, Height: rows})
 }
 
@@ -80,6 +118,10 @@ func (p *replayPresentation) Fd() uintptr {
 }
 
 func (p *replayPresentation) submit(id int, frame string) {
+	if p.latest != nil {
+		p.latest.Submit(numberedView{id, projectView{text: frame, width: p.width, height: p.height}})
+		return
+	}
 	p.submitted.Store(int64(id))
 	p.program.Send(replayView(replayMarker + strconv.Itoa(id) + replayMarkerEnd + frame))
 }
@@ -139,6 +181,10 @@ func (p *replayPresentation) collect(ctx context.Context, warmup int, started ti
 				f := &frames[i]
 				f.IntervalNS = 0
 				if record, ok := p.submissions[warmup+i+1]; ok {
+					if p.latest != nil && record.size == 0 {
+						f.Unchanged = true
+						continue
+					}
 					f.Presented = true
 					f.PresentNS = record.finished.Sub(started).Nanoseconds() - f.StartNS
 					f.InputToWriteNS = f.PresentNS - f.InputStartNS
@@ -167,10 +213,17 @@ func (p *replayPresentation) collect(ctx context.Context, warmup int, started ti
 }
 
 func (p *replayPresentation) close() {
+	if p.latest != nil {
+		p.latest.Close()
+		return
+	}
 	p.program.Quit()
 	<-p.done
 }
 
 func (p *replayPresentation) behind(budget time.Duration) bool {
+	if p.latest != nil {
+		return p.latest.Behind(budget)
+	}
 	return p.submitted.Load()-p.completed.Load() > 1 || p.pressure.behind(budget)
 }

@@ -246,12 +246,16 @@ def summarize(sample, fps):
     grids = list(dict.fromkeys(f'{f["Columns"]}x{f["Rows"]}' for f in frames))
     if elapsed <= 0:
         raise RuntimeError("benchmark clock did not advance during the repetition")
+    delivery = sample.get("Delivery") or {}
     result = {
+        "delivered_fps": delivery.get("CompletedPerSecond"),
+        "p99_input_to_write_ms": delivery["InputToWriteP99NS"] / 1e6 if delivery.get("Completed") else None,
+        "unchanged_frames": delivery.get("Unchanged", 0),
         "observed_grid": ", ".join(grids),
         "grid_changed": len(grids) > 1,
         "presentation": sample["Presentation"],
         "presented_frames": len(presented),
-        "coalesced_frames": len(frames) - len(presented) if sample["Presentation"] == "Bubble Tea" else 0,
+        "coalesced_frames": delivery.get("Coalesced", len(frames) - len(presented)) if sample["Presentation"] in ("Bubble Tea", "latest frame") else 0,
         "p99_submission_ms": quantile(presentation, .99),
         "frames": len(frames), "fps": len(frames) / elapsed, "elapsed_s": elapsed,
         "zero_duration_frames": wall.count(0),
@@ -291,6 +295,8 @@ def execute_case(case, args, index, adapters, binary, env, output, states):
                "-columns", str(case.columns), "-rows", str(case.rows), "-viewport", case.viewport,
                "-fps", str(args.fps), "-tile", str(args.tile), "-duration", args.benchtime,
                "-frames", str(args.frames), "-warmup", str(args.warmup), "-color", args.color]
+    if case.scene == "switch-room" and case.paced:
+        command += ["-presenter", args.presenter]
     if case.paced:
         command += ["-paced"]
     if case.live:
@@ -448,7 +454,7 @@ def write_report(output, observations, adapters, fps):
                            max_repeat_median_ms=max(s["median_ms"] for s in normal),
                            p99_ms=statistics.median(s["p99_ms"] for s in normal))
                 for metric in ("p95_ms", "p95_interval_ms", "p99_interval_ms", "p99_submission_ms",
-                               "fps", "bytes_per_presented_frame", "allocated_bytes_per_frame"):
+                               "fps", "delivered_fps", "p99_input_to_write_ms", "bytes_per_presented_frame", "allocated_bytes_per_frame"):
                     values = [s[metric] for s in normal if s[metric] is not None]
                     row[metric] = statistics.median(values) if values else None
             summary.append(row)
@@ -554,6 +560,7 @@ def main():
     parser.add_argument("--grid", type=parse_grid, action="append", help="repeatable grid WIDTHxHEIGHT")
     parser.add_argument("--scene", action="append", choices=(*RENDER_SCENES, "switch-room", "fxaa"))
     parser.add_argument("--profile", choices=("render", "gameplay"), default="render")
+    parser.add_argument("--presenter", choices=("auto", "tea", "latest"), default="auto", help="presenter for paced Switch Room gameplay cases")
     parser.add_argument("--pacing", choices=("both", "paced", "uncapped"), default="both")
     parser.add_argument("--viewport", choices=("both", "centered", "full"), default="both")
     parser.add_argument("--color", choices=("auto", "none", "16", "256", "truecolor"), default="truecolor")

@@ -29,7 +29,7 @@ import (
 )
 
 type benchmarkOptions struct {
-	workload, profile, raster, filter, color                      string
+	workload, profile, raster, filter, color, presenter           string
 	viewport, output, workerPath, workerEnv, tracePath, allocPath string
 	width, height, frames, warmup, fps, tile                      int
 	duration                                                      time.Duration
@@ -41,7 +41,7 @@ type benchmarkFrame struct {
 	Tier                                                                                                                  terminal.QualityTier
 	RasterWidth, RasterHeight                                                                                             int
 	InputToWriteNS, InputStartNS                                                                                          int64
-	Presented                                                                                                             bool
+	Presented, Unchanged                                                                                                  bool
 	PresentNS                                                                                                             int64
 	Frame, Columns, Rows, Width, Height                                                                                   int
 	Tick                                                                                                                  uint64
@@ -52,7 +52,7 @@ type benchmarkFrame struct {
 }
 
 type benchmarkDelivery struct {
-	Submitted, Completed, Coalesced                    int
+	Submitted, Completed, Coalesced, Unchanged         int
 	Bytes                                              int64
 	CompletedPerSecond, BytesPerSecond, SampleFraction float64
 	InputToWriteP50NS, InputToWriteP99NS               int64
@@ -104,6 +104,7 @@ func RunTerminalBenchmark(args []string) error {
 	f.IntVar(&o.fps, "fps", 60, "target frame rate")
 	f.IntVar(&o.tile, "tile", 32, "CPU raster tile size")
 	f.DurationVar(&o.duration, "duration", 300*time.Millisecond, "minimum timed duration")
+	f.StringVar(&o.presenter, "presenter", "auto", "paced Switch Room presenter: auto, tea, or latest")
 	f.BoolVar(&o.adaptive, "adaptive", false, "adapt scene quality during gameplay replay")
 	f.BoolVar(&o.paced, "paced", false, "pace frame starts to target FPS")
 	f.BoolVar(&o.live, "live", false, "submit gameplay frames to the current terminal")
@@ -139,6 +140,9 @@ func RunTerminalBenchmark(args []string) error {
 		o.fps < 1 || o.fps > 1000 || o.tile < 1 || o.warmup < 0 || o.frames < 0 ||
 		(o.frames == 0 && o.duration <= 0) || o.output == "" {
 		return errors.New("invalid benchmark settings; see -help")
+	}
+	if o.presenter != "auto" && ((o.presenter != "latest" && o.presenter != "tea") || o.workload != "switch-room" || !o.paced || o.profile != "gameplay") {
+		return errors.New("explicit presenter requires a paced Switch Room gameplay replay and must be tea or latest")
 	}
 	if o.adaptive && (o.profile != "gameplay" || o.workload == "fxaa") {
 		return errors.New("adaptive quality requires a scene gameplay replay")
@@ -292,7 +296,9 @@ func runTerminalReplay(ctx context.Context, o benchmarkOptions) (benchmarkResult
 	r.ColorMode, r.UseColor = o.color, o.color != "none"
 	r.ShowDebugInfo = false
 	r.DiffPresentation = true
-	useTea := o.workload == "switch-room" && o.paced
+	useProjectPresenter := o.workload == "switch-room" && o.paced
+	useLatest := useProjectPresenter && (o.presenter == "latest" || (o.presenter != "tea" && (o.adaptive || o.viewport == "full")))
+	useTea := useProjectPresenter && !useLatest
 	if o.live && !useTea {
 		if err := r.Initialize(); err != nil {
 			return out, err
@@ -326,7 +332,11 @@ func runTerminalReplay(ctx context.Context, o benchmarkOptions) (benchmarkResult
 	}
 
 	var presentation *replayPresentation
-	if useTea {
+	if useLatest {
+		presentation = startLatestReplay(writer.writer, columns, rows)
+		defer presentation.close()
+		out.Presentation = "latest frame"
+	} else if useTea {
 		presentation = startReplayPresentation(ctx, o.live, o.fps, columns, rows)
 		defer presentation.close()
 		out.Presentation = "Bubble Tea"
@@ -772,6 +782,9 @@ func summarizeBenchmarkDelivery(frames []benchmarkFrame, elapsed int64) *benchma
 	out := &benchmarkDelivery{Submitted: len(frames)}
 	var samples []int64
 	for _, f := range frames {
+		if f.Unchanged {
+			out.Unchanged++
+		}
 		if !f.Presented {
 			continue
 		}
@@ -780,7 +793,7 @@ func summarizeBenchmarkDelivery(frames []benchmarkFrame, elapsed int64) *benchma
 		elapsed = max(elapsed, f.StartNS+f.PresentNS)
 		samples = append(samples, f.InputToWriteNS)
 	}
-	out.Coalesced = out.Submitted - out.Completed
+	out.Coalesced = out.Submitted - out.Completed - out.Unchanged
 	if out.Submitted > 0 {
 		out.SampleFraction = float64(out.Completed) / float64(out.Submitted)
 	}

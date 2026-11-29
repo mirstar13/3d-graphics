@@ -33,3 +33,16 @@ func TestSwitchRoomBenchmarkReplay(t *testing.T) {
 		t.Fatalf("centered viewport exceeded its budget: %+v", centered)
 	}
 }
+
+func TestPacedFullscreenReplayUsesGamePresenter(t *testing.T) {
+	t.Chdir("../..")
+	o := benchmarkOptions{workload: "switch-room", profile: "gameplay", viewport: "full", raster: "batched", filter: "cpu", color: "truecolor", width: 239, height: 54, frames: 8, warmup: 2, fps: 60, tile: 32, paced: true}
+	result, err := runTerminalReplay(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := result.Frames[len(result.Frames)-1]
+	if result.Presentation != "latest frame" || !last.Presented || last.InputToWriteNS <= 0 || last.Width != 238 || last.Height != 50 || result.Delivery.Bytes == 0 {
+		t.Fatalf("presenter %q, final frame %+v", result.Presentation, last)
+	}
+}
