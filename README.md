@@ -461,6 +461,22 @@ discontinuities using the neighboring cells. Both options use the selected
 subcell glyph format and need color output. To persist them, set
 `hud_texture` and `subcell_silhouettes` in the renderer YAML.
 
+Use the included `hud.png` for a static patch, or pass `-procedural-hud` to
+draw the objective timer from code each time a visible segment changes.
+`-write-hud-png` exports the generated design to a new PNG file.
+
+```sh
+go run . -fill-terminal -color truecolor -hud-texture hud.png
+go run . -fill-terminal -color truecolor -procedural-hud
+go run . -write-hud-png my-hud.png
+```
+
+Go games can pass a `HUDTexture` callback in `creator.TerminalOptions`.
+Return a `creator.HUDFrame` containing a revision number and a function that
+returns an `image.Image`. The host caches the sampled texture until the
+revision changes. Use `creator.TexturePreview` to encode an in-memory image
+into terminal text directly.
+
 ### Experimental offscreen triangle rendering
 
 With a compatible native driver, try:

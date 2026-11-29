@@ -24,6 +24,7 @@ type commandOptions struct {
 	frameTrace            string
 	texturePreview        string
 	imageProtocol         string
+	hudPNG                string
 }
 
 func readCommand(args []string, output io.Writer) (config.Settings, commandOptions, error) {
@@ -52,6 +53,8 @@ func readCommand(args []string, output io.Writer) (config.Settings, commandOptio
 	flags.IntVar(&settings.TileSize, "tile-size", settings.TileSize, "CPU tile size")
 	flags.StringVar(&options.imageProtocol, "image-protocol", "", "texture preview pixel protocol: kitty or sixel")
 	flags.StringVar(&options.texturePreview, "preview-texture", "", "display a PNG, JPEG, or GIF as terminal cells")
+	flags.BoolVar(&settings.ProceduralHUD, "procedural-hud", false, "generate a live HUD texture from the objective timer")
+	flags.StringVar(&options.hudPNG, "write-hud-png", "", "write the generated HUD as a new PNG file")
 	flags.StringVar(&settings.HUDTexture, "hud-texture", "", "PNG, JPEG, or GIF overlay in the project viewport")
 	flags.BoolVar(&settings.SubcellSilhouettes, "subcell-silhouettes", false, "reconstruct subcell corners from scene depth in project viewports")
 	flags.StringVar(&settings.OverlayOutput, "overlay-output", settings.OverlayOutput, "text, half-block, quadrant, sextant, or braille")
@@ -95,6 +98,12 @@ func Run() {
 	settings, options, err := readCommand(os.Args[1:], os.Stderr)
 	if err != nil {
 		if !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(os.Stderr, err)
+		}
+		return
+	}
+	if options.hudPNG != "" {
+		if err := writeHUDPNG(options.hudPNG); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 		}
 		return

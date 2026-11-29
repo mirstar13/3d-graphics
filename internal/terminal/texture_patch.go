@@ -61,3 +61,37 @@ func (p *TexturePatch) textureCellAt(x, y, left int) *textureCell {
 	}
 	return cell
 }
+
+// HUDTextureCache samples an in-memory HUD image once per revision and output
+// format. The source may reuse its pixel buffer after the call returns.
+type HUDTextureCache struct {
+	patch    *TexturePatch
+	revision uint64
+	output   SubcellOutput
+	valid    bool
+}
+
+func (c *HUDTextureCache) Resolve(revision uint64, output SubcellOutput, source func() image.Image) *TexturePatch {
+	if c.valid && c.revision == revision && c.output == output {
+		return c.patch
+	}
+	*c = HUDTextureCache{revision: revision, output: output, valid: true}
+	src := source()
+	if src == nil || src.Bounds().Empty() {
+		return nil
+	}
+	w, h := FitTexture(src, 16, 8)
+	c.patch, _ = NewTexturePatch(src, w, h, output)
+	return c.patch
+}
+
+// FitTexture fits an image into a cell grid with an assumed 1:2 cell aspect.
+func FitTexture(src image.Image, columns, rows int) (int, int) {
+	aspect := 2 * float64(src.Bounds().Dx()) / float64(src.Bounds().Dy())
+	if float64(columns)/float64(rows) > aspect {
+		columns = max(1, int(float64(rows)*aspect+.5))
+	} else {
+		rows = max(1, int(float64(columns)/aspect+.5))
+	}
+	return columns, rows
+}

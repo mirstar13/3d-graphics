@@ -54,6 +54,7 @@ type projectEditorModel struct {
 	frame, coloredFrame                            []string
 	colorMode                                      string
 	hudTexture                                     *terminal.TexturePatch
+	hudCache                                       terminal.HUDTextureCache
 	lastTick                                       time.Time
 	timerScheduled                                 bool
 	parentChoice                                   int
@@ -198,13 +199,13 @@ func (m *projectEditorModel) renderPreview() {
 	m.frame = terminal.GlyphRows(m.frame, renderer.Surface)
 	x, y := m.reticleCell(w, h)
 	if m.gameViewActive() {
-		m.colorPreview(renderer, -1, -1)
+		m.colorPreview(renderer, -1, -1, session.Objective())
 		return
 	}
 	row := []rune(m.frame[y])
 	row[x] = '+'
 	m.frame[y] = string(row)
-	m.colorPreview(renderer, x, y)
+	m.colorPreview(renderer, x, y, session.Objective())
 }
 func (m *projectEditorModel) save() {
 	if m.document == nil {

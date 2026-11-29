@@ -24,6 +24,8 @@ import (
 type projectPlayer struct {
 	overlayOutput             terminal.SubcellOutput
 	overlays                  terminal.SceneOverlays
+	proceduralHUD             bool
+	hudCache                  terminal.HUDTextureCache
 	qualityYaw, qualityPitch  float64
 	adaptive                  bool
 	present                   func(projectView)
@@ -427,6 +429,9 @@ func (m *projectPlayer) renderView() string {
 	var rows []string
 	if m.colorMode != "" && m.colorMode != "none" {
 		overlays := m.overlays
+		if m.proceduralHUD && m.overlayOutput != "text" {
+			overlays.Texture = proceduralHUD(&m.hudCache, m.overlayOutput, m.session.Objective())
+		}
 		overlays.Silhouettes = overlays.Silhouettes && tier != terminal.ReducedGrid
 		rows = r.ColoredSceneRows(aimX, aimY, m.colorMode, m.overlayOutput, overlays)
 	} else {
@@ -456,7 +461,7 @@ func runPlayer(root string, profile gameProfile, screens bool, settings config.S
 	if err != nil {
 		return err
 	}
-	m := &projectPlayer{colorMode: mode, overlayOutput: output, overlays: terminal.SceneOverlays{Texture: patch, Silhouettes: settings.SubcellSilhouettes}, project: p, options: settings.Physics.WorldOptions(), budget: time.Duration(float64(time.Second) / settings.FPS), playerID: profile.player, width: 80, height: 24, screens: screens, menu: screens, help: profile.help, newControl: profile.controls}
+	m := &projectPlayer{colorMode: mode, overlayOutput: output, proceduralHUD: settings.ProceduralHUD, overlays: terminal.SceneOverlays{Texture: patch, Silhouettes: settings.SubcellSilhouettes}, project: p, options: settings.Physics.WorldOptions(), budget: time.Duration(float64(time.Second) / settings.FPS), playerID: profile.player, width: 80, height: 24, screens: screens, menu: screens, help: profile.help, newControl: profile.controls}
 	m.audio = audio.NewNative()
 	defer m.audio.Close()
 	m.requestedWidth, m.requestedHeight = settings.TerminalViewport()

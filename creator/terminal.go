@@ -3,6 +3,7 @@ package creator
 import (
 	"bufio"
 	"context"
+	"image"
 	"io"
 	"strings"
 	"time"
@@ -32,12 +33,27 @@ type TerminalOptions struct {
 	Restart   func() Behavior
 	Reticle   bool
 	MuteAudio bool
+
+	// HUDTexture supplies a generated image for the upper-right viewport.
+	// It enables terminal color output where supported.
+	HUDTexture func() HUDFrame
+}
+
+// HUDFrame describes an in-memory texture to composite over the scene.
+// Draw runs on the game goroutine when Revision changes or the HUD reappears.
+// A nil Draw hides the image. Increment Revision when its pixels change.
+type HUDFrame struct {
+	Revision uint64
+	Draw     func() image.Image
 }
 
 // RunTerminalWithOptions runs the terminal host with an optional status line,
 // reticle and R restart action.
 func (g *Game) RunTerminalWithOptions(o TerminalOptions) error {
 	m := &terminalGame{game: g, options: o, menu: o.Title != ""}
+	if o.HUDTexture != nil {
+		m.colorMode, _ = terminal.ResolveColorMode("auto")
+	}
 	defer g.world.CaptureMouse(false)
 	defer g.Close()
 	if !o.MuteAudio && len(g.sounds) > 0 {
@@ -57,6 +73,8 @@ type terminalGame struct {
 	game          *Game
 	frame         string
 	glyphRows     []string
+	colorMode     string
+	hudCache      terminal.HUDTextureCache
 	options       TerminalOptions
 	dragging      bool
 	ticking       bool
@@ -150,6 +168,7 @@ func (m *terminalGame) restartRound() (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	m.menu = false
+	m.hudCache = terminal.HUDTextureCache{}
 	m.keys = nil
 	m.debt = 0
 	m.last = time.Now()
@@ -290,10 +309,28 @@ func (m *terminalGame) draw() {
 	s := m.game.world.session
 	m.renderer.SetLightingSystem(s.Lighting)
 	m.renderer.RenderScene(s.Scene)
-	if m.options.Reticle {
-		m.renderer.Surface[h/2][w/2] = '+'
+	var rows []string
+	if m.colorMode != "" && m.colorMode != "none" && m.options.HUDTexture != nil {
+		const output = "quadrant"
+		hud := m.options.HUDTexture()
+		var patch *terminal.TexturePatch
+		if hud.Draw != nil {
+			patch = m.hudCache.Resolve(hud.Revision, output, hud.Draw)
+		} else {
+			m.hudCache = terminal.HUDTextureCache{}
+		}
+		x, y := -1, -1
+		if m.options.Reticle {
+			x, y = w/2, h/2
+		}
+		rows = m.renderer.ColoredSceneRows(x, y, m.colorMode, output, terminal.SceneOverlays{Texture: patch})
+	} else {
+		if m.options.Reticle {
+			m.renderer.Surface[h/2][w/2] = '+'
+		}
+		m.glyphRows = terminal.GlyphRows(m.glyphRows, m.renderer.Surface)
+		rows = m.glyphRows
 	}
-	m.glyphRows = terminal.GlyphRows(m.glyphRows, m.renderer.Surface)
 	hud := "Q quit | "
 	if m.game.MouseCaptured() {
 		hud += "Esc release | "
@@ -314,7 +351,7 @@ func (m *terminalGame) draw() {
 		hud += strings.ReplaceAll(m.options.Status(), "\n", " ") + " | "
 	}
 	hud += strings.ReplaceAll(m.options.Help, "\n", " ")
-	m.frame = terminal.CenteredGameView(runewidth.Truncate(hud, m.columns-1, ""), m.glyphRows, w, m.columns, m.rows)
+	m.frame = terminal.CenteredGameView(runewidth.Truncate(hud, m.columns-1, ""), rows, w, m.columns, m.rows)
 }
 func (m *terminalGame) View() string {
 	if screen, active := m.screen(); active {

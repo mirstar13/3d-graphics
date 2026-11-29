@@ -2,6 +2,7 @@ package app
 
 import (
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mirstar13/go-3d-graphics/internal/game"
 	"github.com/mirstar13/go-3d-graphics/internal/terminal"
 	"strings"
 )
@@ -49,11 +50,16 @@ func (m *projectEditorModel) viewportMouse(msg tea.MouseMsg) {
 	}
 }
 
-func (m *projectEditorModel) colorPreview(renderer *terminal.TerminalRenderer, x, y int) {
+func (m *projectEditorModel) colorPreview(renderer *terminal.TerminalRenderer, x, y int, objective game.ObjectiveStatus) {
 	m.coloredFrame = nil
 	if m.colorMode != "" && m.colorMode != "none" {
-		m.coloredFrame = renderer.ColoredSceneRows(x, y, m.colorMode, terminal.SubcellOutput(m.settings.OverlayOutput),
-			terminal.SceneOverlays{Texture: m.hudTexture, Silhouettes: m.settings.SubcellSilhouettes})
+		output := terminal.SubcellOutput(m.settings.OverlayOutput)
+		patch := m.hudTexture
+		if m.settings.ProceduralHUD && output != "text" {
+			patch = proceduralHUD(&m.hudCache, output, objective)
+		}
+		m.coloredFrame = renderer.ColoredSceneRows(x, y, m.colorMode, output,
+			terminal.SceneOverlays{Texture: patch, Silhouettes: m.settings.SubcellSilhouettes})
 	}
 }
 

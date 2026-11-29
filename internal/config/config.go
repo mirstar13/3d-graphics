@@ -47,6 +47,7 @@ type Settings struct {
 
 	OverlayOutput      string `yaml:"overlay_output,omitempty"`
 	HUDTexture         string `yaml:"hud_texture,omitempty"`
+	ProceduralHUD      bool   `yaml:"procedural_hud,omitempty"`
 	SubcellSilhouettes bool   `yaml:"subcell_silhouettes,omitempty"`
 }
 
@@ -98,6 +99,8 @@ func (s Settings) Validate() error {
 		return fmt.Errorf("color must be auto, none, 16, 256, or truecolor")
 	case s.OverlayOutput != "" && !slices.Contains(terminal.SubcellOutputs, s.OverlayOutput):
 		return fmt.Errorf("overlay_output must be text, half-block, quadrant, sextant, or braille")
+	case s.ProceduralHUD && s.HUDTexture != "":
+		return fmt.Errorf("choose either procedural_hud or hud_texture")
 	case s.Workers < 1 || s.Workers > 1024:
 		return fmt.Errorf("workers must be between 1 and 1024")
 	case s.TileSize < 1 || s.TileSize > 1024:
