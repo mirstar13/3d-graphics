@@ -46,3 +46,26 @@ func TestPacedFullscreenReplayUsesGamePresenter(t *testing.T) {
 		t.Fatalf("presenter %q, final frame %+v", result.Presentation, last)
 	}
 }
+
+func TestReplayGridBudgets(t *testing.T) {
+	for _, check := range []struct {
+		w, h    int
+		live    bool
+		limit   int
+		allowed bool
+	}{
+		{239, 54, true, 0, true},
+		{256, 256, true, 0, true},
+		{257, 256, true, 0, false},
+		{1024, 512, true, 0, false},
+		{1024, 512, false, 0, true},
+		{1024, 512, true, 524288, true},
+		{4096, 4096, false, 0, false},
+		{4097, 10, true, 1000000, false},
+	} {
+		err := validateBenchmarkGrid(check.w, check.h, check.live, check.limit)
+		if (err == nil) != check.allowed {
+			t.Errorf("%+v: %v", check, err)
+		}
+	}
+}

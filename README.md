@@ -403,6 +403,20 @@ with identical scene and filter settings. The Go benchmark accepts the same
 choice as `-presenter`. To isolate adaptive quality, pass `-presenter latest`
 to both runs and add `-adaptive` to the second.
 
+For very small terminal fonts, run `terminal-benchmark -check-grid` first.
+It prints the window dimensions and live cell budget before any drawing.
+To benchmark the current window size offscreen, replace `-live` with
+`-terminal-grid` in the same fixed or adaptive replay command. The JSON still
+records the grid and rendering costs. Offscreen write timings measure a discard
+sink. In the Python gameplay sweep, omit `--live` for this comparison.
+
+Live benchmarks default to 65,536 terminal cells and recheck the size before
+each frame. Offscreen runs default to 1,048,576 cells. An oversized run exits
+with the requested dimensions so fixed and adaptive results retain comparable
+resolution. The budgets are conservative defaults, and terminal behavior varies
+by emulator and machine. The Go `-max-cells` and Python `--max-cells` options
+override the budget for an explicit stress test.
+
 Open `report.html` under the printed `.cache/` results directory for the
 matrix heatmaps and optional frame breakdowns. `repetitions.csv` and raw
 JSON include frame counts, tail latency, output bytes, and runtime metrics.

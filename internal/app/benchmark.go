@@ -31,7 +31,7 @@ import (
 type benchmarkOptions struct {
 	workload, profile, raster, filter, color, presenter           string
 	viewport, output, workerPath, workerEnv, tracePath, allocPath string
-	width, height, frames, warmup, fps, tile                      int
+	width, height, frames, warmup, fps, tile, maxCells            int
 	duration                                                      time.Duration
 	paced, live, detail, worker, probe, adaptive                  bool
 	memoryBytes                                                   uint64
@@ -97,6 +97,9 @@ func RunTerminalBenchmark(args []string) error {
 	f.StringVar(&o.workerEnv, "filter-env", "{}", "environment overrides for the FXAA worker")
 	f.StringVar(&o.tracePath, "trace", "", "Go execution trace file")
 	f.StringVar(&o.allocPath, "alloc-profile", "", "Go allocation profile file")
+	terminalGrid := f.Bool("terminal-grid", false, "snapshot the terminal dimensions for an offscreen replay")
+	checkGrid := f.Bool("check-grid", false, "print current terminal dimensions and check the live cell budget without drawing")
+	f.IntVar(&o.maxCells, "max-cells", 0, "grid cell budget (0 uses 65536 live or 1048576 offscreen)")
 	f.IntVar(&o.width, "columns", 160, "columns or terminal grid width")
 	f.IntVar(&o.height, "rows", 60, "rows or terminal grid height")
 	f.IntVar(&o.frames, "frames", 0, "fixed frame count, or 0 to use duration")
@@ -132,17 +135,36 @@ func RunTerminalBenchmark(args []string) error {
 	if o.probe {
 		return benchmarkProbe(o)
 	}
+	if o.maxCells < 0 {
+		return errors.New("-max-cells must be zero or positive")
+	}
+	if *checkGrid || *terminalGrid {
+		w, h, err := term.GetSize(int(os.Stdout.Fd()))
+		if err != nil {
+			return fmt.Errorf("read terminal grid: %w", err)
+		}
+		if *checkGrid {
+			fmt.Printf("Terminal grid %d x %d (%d cells). Live benchmark limit %d cells.\n", w, h, int64(w)*int64(h), benchmarkCellLimit(true, o.maxCells))
+			return validateBenchmarkGrid(w, h, true, o.maxCells)
+		}
+		if o.live {
+			return errors.New("-terminal-grid selects offscreen output; use -live alone for terminal output")
+		}
+		o.width, o.height = w, h
+	}
 	_, validMode := benchmarkModes[o.raster]
 	if !validMode || (o.filter != "none" && o.filter != "cpu" && o.filter != "gl") ||
 		(o.profile != "render" && o.profile != "gameplay") ||
 		(o.viewport != "fixed" && o.viewport != "centered" && o.viewport != "full") ||
-		o.width < 3 || o.width > 4096 || o.height < 3 || o.height > 4096 ||
 		o.fps < 1 || o.fps > 1000 || o.tile < 1 || o.warmup < 0 || o.frames < 0 ||
 		(o.frames == 0 && o.duration <= 0) || o.output == "" {
 		return errors.New("invalid benchmark settings; see -help")
 	}
 	if o.presenter != "auto" && ((o.presenter != "latest" && o.presenter != "tea") || o.workload != "switch-room" || !o.paced || o.profile != "gameplay") {
 		return errors.New("explicit presenter requires a paced Switch Room gameplay replay and must be tea or latest")
+	}
+	if o.workload == "fxaa" && o.profile == "gameplay" {
+		return errors.New("isolated FXAA requires the render profile")
 	}
 	if o.adaptive && (o.profile != "gameplay" || o.workload == "fxaa") {
 		return errors.New("adaptive quality requires a scene gameplay replay")
@@ -261,18 +283,57 @@ func (w *timedBenchmarkWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func benchmarkGrid(o benchmarkOptions) (int, int, error) {
-	if !o.live {
-		return o.width, o.height, nil
+func benchmarkCellLimit(live bool, requested int) int {
+	if requested > 0 {
+		return requested
 	}
-	columns, rows, err := term.GetSize(int(os.Stdout.Fd()))
-	if err != nil {
-		return 0, 0, err
+	if live {
+		return 65536
 	}
+	return 1 << 20
+}
+
+func validateBenchmarkGrid(columns, rows int, live bool, requested int) error {
 	if columns < 3 || columns > 4096 || rows < 3 || rows > 4096 {
-		return 0, 0, fmt.Errorf("terminal grid %dx%d outside usable range", columns, rows)
+		return fmt.Errorf("benchmark grid %dx%d outside supported range of 3..4096 per axis", columns, rows)
 	}
-	return columns, rows, nil
+	cells := columns * rows
+	limit := benchmarkCellLimit(live, requested)
+	if cells <= limit {
+		return nil
+	}
+	if live {
+		return fmt.Errorf("live terminal grid %dx%d (%d cells) exceeds the %d-cell budget; enlarge the font or replace -live with -terminal-grid for an offscreen replay", columns, rows, cells, limit)
+	}
+	return fmt.Errorf("offscreen grid %dx%d (%d cells) exceeds the %d-cell budget; reduce the grid or set -max-cells explicitly", columns, rows, cells, limit)
+}
+
+func benchmarkGrid(o benchmarkOptions) (int, int, error) {
+	columns, rows := o.width, o.height
+	if o.live {
+		var err error
+		columns, rows, err = term.GetSize(int(os.Stdout.Fd()))
+		if err != nil {
+			return 0, 0, err
+		}
+	}
+	return columns, rows, validateBenchmarkGrid(columns, rows, o.live, o.maxCells)
+}
+
+// waitReplayDeadline keeps a paced warmup from flooding the terminal before sampling.
+func waitReplayDeadline(ctx context.Context, deadline time.Time) error {
+	delay := deadline.Sub(perfclock.Now())
+	if delay <= 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func runTerminalReplay(ctx context.Context, o benchmarkOptions) (benchmarkResult, error) {
@@ -291,7 +352,12 @@ func runTerminalReplay(ctx context.Context, o benchmarkOptions) (benchmarkResult
 	if o.live {
 		writer.writer = os.Stdout
 	}
-	r := terminal.NewTerminalRenderer(bufio.NewWriter(writer), o.height, o.width)
+	initialWidth, initialHeight := columns, rows
+	if o.profile == "gameplay" && o.workload != "fxaa" {
+		// The first layout sizes the scene after accounting for the HUD.
+		initialWidth, initialHeight = 1, 1
+	}
+	r := terminal.NewTerminalRenderer(bufio.NewWriter(writer), initialHeight, initialWidth)
 	r.UseOpenGLRaster = o.raster == "gl"
 	r.ColorMode, r.UseColor = o.color, o.color != "none"
 	r.ShowDebugInfo = false
@@ -599,8 +665,14 @@ func runTerminalReplay(ctx context.Context, o benchmarkOptions) (benchmarkResult
 		}
 	}
 	for i := 0; i < o.warmup; i++ {
+		warmupStart := perfclock.Now()
 		if err := frameStep(i, &benchmarkFrame{}); err != nil {
 			return out, err
+		}
+		if o.paced {
+			if err := waitReplayDeadline(ctx, warmupStart.Add(dt)); err != nil {
+				return out, err
+			}
 		}
 	}
 	if o.warmup > 0 && !o.adaptive && scene != nil && (r.UseOpenGLRaster || out.FilterDriver != "") {
@@ -627,8 +699,8 @@ func runTerminalReplay(ctx context.Context, o benchmarkOptions) (benchmarkResult
 		}
 		waitStart := perfclock.Now()
 		if o.paced && i > 0 {
-			if wait := started.Add(time.Duration(i) * dt).Sub(perfclock.Now()); wait > 0 {
-				time.Sleep(wait)
+			if err := waitReplayDeadline(ctx, started.Add(time.Duration(i)*dt)); err != nil {
+				return out, err
 			}
 		}
 		start := perfclock.Now()

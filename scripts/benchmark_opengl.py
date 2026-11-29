@@ -297,6 +297,8 @@ def execute_case(case, args, index, adapters, binary, env, output, states):
                "-frames", str(args.frames), "-warmup", str(args.warmup), "-color", args.color]
     if case.scene == "switch-room" and case.paced:
         command += ["-presenter", args.presenter]
+    if args.max_cells:
+        command += ["-max-cells", str(args.max_cells)]
     if case.paced:
         command += ["-paced"]
     if case.live:
@@ -557,6 +559,7 @@ def main():
     parser.add_argument("--frames", type=int, help="fixed measured frames (gameplay defaults to 240)")
     parser.add_argument("--warmup", type=int, default=8)
     parser.add_argument("--fps", type=int, default=60, help="frame budget and deterministic gameplay cadence")
+    parser.add_argument("--max-cells", type=int, default=0, help="grid budget per case (default 65,536 live or 1,048,576 offscreen)")
     parser.add_argument("--grid", type=parse_grid, action="append", help="repeatable grid WIDTHxHEIGHT")
     parser.add_argument("--scene", action="append", choices=(*RENDER_SCENES, "switch-room", "fxaa"))
     parser.add_argument("--profile", choices=("render", "gameplay"), default="render")
@@ -583,6 +586,16 @@ def main():
         parser.error("warmup must be nonnegative, fps 1–1000, and frames positive when supplied")
     if args.live and (args.profile != "gameplay" or not sys.stdout.isatty() or args.grid):
         parser.error("--live requires a terminal and --profile gameplay, and measures the current grid")
+    if args.max_cells < 0:
+        parser.error("--max-cells must be zero or positive")
+    if args.profile == "gameplay" or args.grid:
+        for width, height in args.grid or [terminal_grid()]:
+            limit = args.max_cells or (65536 if args.live else 1048576)
+            if not (3 <= width <= 4096 and 3 <= height <= 4096):
+                parser.error(f"grid {width}x{height} outside supported range of 3..4096 per axis")
+            if width * height > limit:
+                tip = "enlarge the font or omit --live to replay offscreen" if args.live else "reduce --grid or set --max-cells explicitly"
+                parser.error(f"grid {width}x{height} ({width * height} cells) exceeds the {limit}-cell budget; {tip}")
     if args.profile == "gameplay" and args.scene and "fxaa" in args.scene:
         parser.error("isolated FXAA is a render workload")
     if args.profile == "render" and args.scene and "switch-room" in args.scene:
