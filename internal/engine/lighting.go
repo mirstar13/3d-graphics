@@ -68,33 +68,41 @@ func (ls *LightingSystem) SetCamera(camera *Camera) {
 	ls.Camera = camera
 }
 
-// CalculateLighting computes the final color for a surface point
-// using Phong or Blinn-Phong lighting model with multiple lights
-func (ls *LightingSystem) CalculateLighting(
-	surfacePoint Point,
-	normal Point,
-	material IMaterial,
-	ambientOcclusion float64,
-) Color {
-	// Clamp AO to valid range
-	if ambientOcclusion < 0 {
-		ambientOcclusion = 0
-	}
-	if ambientOcclusion > 1 {
-		ambientOcclusion = 1
-	}
+// FaceLighting holds standard material and lighting terms shared by a flat face.
+type FaceLighting struct {
+	normal                       Point
+	ambientR, ambientG, ambientB float64
+	diffuse, specular            Color
+	shininess, specularStrength  float64
+}
 
-	// Start with ambient light
-	ambientR := float64(ls.AmbientLight.R) * ls.AmbientIntensity * material.GetAmbientStrength() * ambientOcclusion
-	ambientG := float64(ls.AmbientLight.G) * ls.AmbientIntensity * material.GetAmbientStrength() * ambientOcclusion
-	ambientB := float64(ls.AmbientLight.B) * ls.AmbientIntensity * material.GetAmbientStrength() * ambientOcclusion
-
-	totalR := ambientR
-	totalG := ambientG
-	totalB := ambientB
-
-	// Normalize the normal vector (should already be normalized, but ensure it)
+// PrepareFaceLighting snapshots the position-independent inputs for a draw.
+func (ls *LightingSystem) PrepareFaceLighting(normal Point, material IMaterial, ambientOcclusion float64) FaceLighting {
+	ao := min(1, max(0, ambientOcclusion))
+	ambient := material.GetAmbientStrength()
 	nx, ny, nz := NormalizeVector(normal.X, normal.Y, normal.Z)
+	return FaceLighting{
+		normal:           Point{nx, ny, nz},
+		ambientR:         float64(ls.AmbientLight.R) * ls.AmbientIntensity * ambient * ao,
+		ambientG:         float64(ls.AmbientLight.G) * ls.AmbientIntensity * ambient * ao,
+		ambientB:         float64(ls.AmbientLight.B) * ls.AmbientIntensity * ambient * ao,
+		diffuse:          material.GetDiffuseColor(0, 0),
+		specular:         material.GetSpecularColor(),
+		shininess:        material.GetShininess(),
+		specularStrength: material.GetSpecularStrength(),
+	}
+}
+
+// CalculateLighting evaluates standard lighting at a single point.
+func (ls *LightingSystem) CalculateLighting(surfacePoint, normal Point, material IMaterial, ambientOcclusion float64) Color {
+	face := ls.PrepareFaceLighting(normal, material, ambientOcclusion)
+	return ls.LightPoint(surfacePoint, &face)
+}
+
+// LightPoint evaluates the position-dependent terms of Phong or Blinn-Phong lighting.
+func (ls *LightingSystem) LightPoint(surfacePoint Point, face *FaceLighting) Color {
+	totalR, totalG, totalB := face.ambientR, face.ambientG, face.ambientB
+	nx, ny, nz := face.normal.X, face.normal.Y, face.normal.Z
 
 	// Calculate view direction (from surface to camera)
 	var viewDirX, viewDirY, viewDirZ float64
@@ -151,7 +159,7 @@ func (ls *LightingSystem) CalculateLighting(
 		diffuseIntensity *= light.Intensity * attenuation
 
 		// Add diffuse contribution
-		diffuseColor := material.GetDiffuseColor(0, 0)
+		diffuseColor := face.diffuse
 		diffuseR := diffuseIntensity * float64(diffuseColor.R) * float64(light.Color.R) / 255.0
 		diffuseG := diffuseIntensity * float64(diffuseColor.G) * float64(light.Color.G) / 255.0
 		diffuseB := diffuseIntensity * float64(diffuseColor.B) * float64(light.Color.B) / 255.0
@@ -188,8 +196,8 @@ func (ls *LightingSystem) CalculateLighting(
 		}
 
 		// Apply shininess (specular exponent)
-		specularIntensity = specularPower(specularIntensity, material.GetShininess())
-		specularIntensity *= material.GetSpecularStrength() * light.Intensity * attenuation
+		specularIntensity = specularPower(specularIntensity, face.shininess)
+		specularIntensity *= face.specularStrength * light.Intensity * attenuation
 
 		// Additional clamp to prevent over-bright specular
 		if specularIntensity > 1.0 {
@@ -197,7 +205,7 @@ func (ls *LightingSystem) CalculateLighting(
 		}
 
 		// Add specular contribution
-		specularColor := material.GetSpecularColor()
+		specularColor := face.specular
 		specularR := specularIntensity * float64(specularColor.R) * float64(light.Color.R) / 255.0
 		specularG := specularIntensity * float64(specularColor.G) * float64(light.Color.G) / 255.0
 		specularB := specularIntensity * float64(specularColor.B) * float64(light.Color.B) / 255.0

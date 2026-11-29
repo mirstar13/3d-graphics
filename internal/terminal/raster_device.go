@@ -16,7 +16,7 @@ type rasterDevice interface {
 
 type projectedTriangle struct {
 	triangle engine.Triangle
-	normal   engine.Point
+	lighting triangleLighting
 	x, y, z  [3]float64
 	area     float64
 }
@@ -99,7 +99,7 @@ func (r *TerminalRenderer) drawWithOpenGL(nodes []*engine.SceneNode, camera *eng
 			if z < camera.Near || z > camera.Far {
 				continue
 			}
-			color := r.shadeTriangleAtWeights(&p.triangle, camera, p.normal, p.z[0], p.z[1], p.z[2], a, b, c)
+			color := r.shadeTriangleAtWeights(&p.triangle, camera, &p.lighting, p.z[0], p.z[1], p.z[2], a, b, c)
 			r.ZBuffer[y][x] = z
 			r.ColorBuffer[y][x] = color
 			r.Surface[y][x] = r.resolvedGlyph(color, z)
@@ -149,7 +149,7 @@ func (r *TerminalRenderer) collectProjectedTriangle(t *engine.Triangle, camera *
 		}
 	}
 	batch.vertices = append(batch.vertices, clip[:]...)
-	batch.triangles = append(batch.triangles, projectedTriangle{triangle: *t, normal: normal, x: x, y: y, z: z, area: area})
+	batch.triangles = append(batch.triangles, projectedTriangle{triangle: *t, lighting: r.prepareTriangleLighting(normal, t.Material), x: x, y: y, z: z, area: area})
 }
 
 // OpenGLRasterDriver reports the active visibility device.

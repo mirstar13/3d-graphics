@@ -2,8 +2,22 @@ package terminal
 
 import "github.com/mirstar13/go-3d-graphics/internal/engine"
 
+type triangleLighting struct {
+	normal   engine.Point
+	standard engine.FaceLighting
+}
+
+func (r *TerminalRenderer) prepareTriangleLighting(normal engine.Point, material engine.IMaterial) triangleLighting {
+	face := triangleLighting{normal: normal}
+	if _, pbr := material.(*engine.PBRMaterial); r.LightingSystem != nil && !r.cheapShading && !pbr {
+		face.standard = r.LightingSystem.PrepareFaceLighting(normal, material, engine.CalculateSimpleAO(normal))
+	}
+	return face
+}
+
 // shadeFragment evaluates lighting once for a covered triangle/cell.
-func (r *TerminalRenderer) shadeFragment(t *engine.Triangle, camera *engine.Camera, normal, pixelWorldPos engine.Point, u, v float64) engine.Color {
+func (r *TerminalRenderer) shadeFragment(t *engine.Triangle, camera *engine.Camera, face *triangleLighting, pixelWorldPos engine.Point, u, v float64) engine.Color {
+	normal := face.normal
 	material := t.Material
 	if r.cheapShading {
 		color := material.GetDiffuseColor(u, v)
@@ -40,18 +54,15 @@ func (r *TerminalRenderer) shadeFragment(t *engine.Triangle, camera *engine.Came
 				}
 			}
 
-			ao := engine.CalculateSimpleAO(normal)
+			pixelColor = r.LightingSystem.LightPoint(pixelWorldPos, &face.standard)
 
 			if texMat, ok := material.(*engine.TexturedMaterial); ok && t.HasUVs && texMat.UseTextures {
-				litColor := r.LightingSystem.CalculateLighting(pixelWorldPos, normal, material, ao)
 				texColor := texMat.SampleDiffuse(u, v)
 				pixelColor = engine.Color{
-					R: uint8(float64(litColor.R) * float64(texColor.R) / 255.0),
-					G: uint8(float64(litColor.G) * float64(texColor.G) / 255.0),
-					B: uint8(float64(litColor.B) * float64(texColor.B) / 255.0),
+					R: uint8(float64(pixelColor.R) * float64(texColor.R) / 255.0),
+					G: uint8(float64(pixelColor.G) * float64(texColor.G) / 255.0),
+					B: uint8(float64(pixelColor.B) * float64(texColor.B) / 255.0),
 				}
-			} else {
-				pixelColor = r.LightingSystem.CalculateLighting(pixelWorldPos, normal, material, ao)
 			}
 
 			if shadowFactor < 1.0 {

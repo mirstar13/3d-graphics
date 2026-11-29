@@ -123,6 +123,10 @@ func (r *TerminalRenderer) fillTriangleWithPerPixelLighting(t *engine.Triangle, 
 	maxX := min(r.ClipMaxX-1, int(math.Floor(math.Max(x0, math.Max(x1, x2)))))
 	minY := max(r.ClipMinY, int(math.Floor(math.Min(y0, math.Min(y1, y2)))))
 	maxY := min(r.ClipMaxY-1, int(math.Floor(math.Max(y0, math.Max(y1, y2)))))
+	if minX > maxX || minY > maxY {
+		return
+	}
+	face := r.prepareTriangleLighting(normal, t.Material)
 	if r.sampleCount <= 1 {
 		for y := minY; y <= maxY; y++ {
 			depth, colors, glyphs := r.ZBuffer[y], r.ColorBuffer[y], r.Surface[y]
@@ -141,7 +145,7 @@ func (r *TerminalRenderer) fillTriangleWithPerPixelLighting(t *engine.Triangle, 
 				if z < camera.Near || z > camera.Far || z >= depth[x] {
 					continue
 				}
-				color := r.shadePerspectiveWeights(t, camera, normal, az/invZ, bz/invZ, cz/invZ)
+				color := r.shadePerspectiveWeights(t, camera, &face, az/invZ, bz/invZ, cz/invZ)
 				depth[x], colors[x], glyphs[x] = z, color, r.resolvedGlyph(color, z)
 			}
 		}
@@ -183,7 +187,7 @@ func (r *TerminalRenderer) fillTriangleWithPerPixelLighting(t *engine.Triangle, 
 				continue
 			}
 			a, b, c := weight0/float64(count), weight1/float64(count), weight2/float64(count)
-			color := r.shadeTriangleAtWeights(t, camera, normal, z0, z1, z2, a, b, c)
+			color := r.shadeTriangleAtWeights(t, camera, &face, z0, z1, z2, a, b, c)
 			for s := range samples {
 				if visible[s] {
 					i := (y*r.Width+x)*r.sampleCount + s
@@ -196,15 +200,15 @@ func (r *TerminalRenderer) fillTriangleWithPerPixelLighting(t *engine.Triangle, 
 }
 
 // shadeTriangleAtWeights reconstructs perspective-correct world coordinates and UVs.
-func (r *TerminalRenderer) shadeTriangleAtWeights(t *engine.Triangle, camera *engine.Camera, normal engine.Point, z0, z1, z2, a, b, c float64) engine.Color {
+func (r *TerminalRenderer) shadeTriangleAtWeights(t *engine.Triangle, camera *engine.Camera, face *triangleLighting, z0, z1, z2, a, b, c float64) engine.Color {
 	invZ := a/z0 + b/z1 + c/z2
-	return r.shadePerspectiveWeights(t, camera, normal, a/z0/invZ, b/z1/invZ, c/z2/invZ)
+	return r.shadePerspectiveWeights(t, camera, face, a/z0/invZ, b/z1/invZ, c/z2/invZ)
 }
 
-func (r *TerminalRenderer) shadePerspectiveWeights(t *engine.Triangle, camera *engine.Camera, normal engine.Point, a, b, c float64) engine.Color {
+func (r *TerminalRenderer) shadePerspectiveWeights(t *engine.Triangle, camera *engine.Camera, face *triangleLighting, a, b, c float64) engine.Color {
 	world := engine.Point{X: a*t.P0.X + b*t.P1.X + c*t.P2.X, Y: a*t.P0.Y + b*t.P1.Y + c*t.P2.Y, Z: a*t.P0.Z + b*t.P1.Z + c*t.P2.Z}
 	u, v := a*t.UV0.U+b*t.UV1.U+c*t.UV2.U, a*t.UV0.V+b*t.UV1.V+c*t.UV2.V
-	return r.shadeFragment(t, camera, normal, world, u, v)
+	return r.shadeFragment(t, camera, face, world, u, v)
 }
 
 // insideEdge implements the top-left rule so shared edges belong to one face.
