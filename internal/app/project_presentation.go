@@ -2,6 +2,7 @@ package app
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -18,7 +19,7 @@ type projectView struct {
 	freeLook      bool
 }
 
-func runAdaptivePlayer(m *projectPlayer) error {
+func runLatestFramePlayer(m *projectPlayer) error {
 	fd := int(os.Stdin.Fd())
 	state, err := term.MakeRaw(fd)
 	if err != nil {
@@ -38,40 +39,56 @@ func runAdaptivePlayer(m *projectPlayer) error {
 		fmt.Fprint(writer, "\033[?1003l\033[?1002l\033[?1006l\033[?1004l\033[?2004l")
 		writer.Flush()
 	}()
-	var previous projectView
-	var rows []string
+	output := projectViewWriter{writer: writer}
+	var writeErr error
 	presenter := terminal.NewLatestFrame(func(view projectView) {
-		if view.width != previous.width || view.height != previous.height {
-			fmt.Fprint(writer, "\033[2J")
-			rows = nil
-		}
-		if view.freeLook != previous.freeLook {
-			if view.freeLook {
-				fmt.Fprint(writer, "\033[?1002l\033[?1003h")
-			} else {
-				fmt.Fprint(writer, "\033[?1003l\033[?1002h")
-			}
-		}
-		current := strings.Split(view.text, "\n")
-		for y, row := range current {
-			if y >= len(rows) || row != rows[y] {
-				fmt.Fprintf(writer, "\033[%d;1H%s\033[K", y+1, row)
-			}
-		}
-		if len(current) < len(rows) {
-			fmt.Fprintf(writer, "\033[%d;1H\033[J", len(current)+1)
-		}
-		if writer.Flush() == nil {
-			previous, rows = view, current
+		if writeErr == nil {
+			writeErr = output.write(view)
 		}
 	})
-	defer presenter.Close()
-	m.adaptive, m.budget, m.behind = true, time.Second/60, presenter.Behind
+	m.behind = presenter.Behind
 	m.present = presenter.Submit
 	m.checkTerminalSize()
 	m.submitView()
 	_, err = tea.NewProgram(m, tea.WithoutRenderer(), tea.WithInput(os.Stdin), tea.WithReportFocus(), tea.WithMouseCellMotion()).Run()
-	return err
+	presenter.Close()
+	return errors.Join(err, writeErr)
+}
+
+type projectViewWriter struct {
+	writer   *bufio.Writer
+	previous projectView
+	rows     []string
+}
+
+func (p *projectViewWriter) write(view projectView) error {
+	writer := p.writer
+
+	if view.width != p.previous.width || view.height != p.previous.height {
+		fmt.Fprint(writer, "\033[2J")
+		p.rows = nil
+	}
+	if view.freeLook != p.previous.freeLook {
+		if view.freeLook {
+			fmt.Fprint(writer, "\033[?1002l\033[?1003h")
+		} else {
+			fmt.Fprint(writer, "\033[?1003l\033[?1002h")
+		}
+	}
+	current := strings.Split(view.text, "\n")
+	for y, row := range current {
+		if y >= len(p.rows) || row != p.rows[y] {
+			fmt.Fprintf(writer, "\033[%d;1H%s\033[K", y+1, row)
+		}
+	}
+	if len(current) < len(p.rows) {
+		fmt.Fprintf(writer, "\033[%d;1H\033[J", len(current)+1)
+	}
+	if err := writer.Flush(); err != nil {
+		return err
+	}
+	p.previous, p.rows = view, current
+	return nil
 }
 
 func (m *projectPlayer) submitView() {

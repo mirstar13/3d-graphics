@@ -26,6 +26,7 @@ var ColorModes = []string{"auto", "none", "16", "256", "truecolor"}
 
 // Settings is the persisted configuration. Zero viewport dimensions mean automatic sizing.
 type Settings struct {
+	Fullscreen   bool            `yaml:"fullscreen,omitempty"`
 	Physics      PhysicsSettings `yaml:"physics"`
 	Demo         int             `yaml:"demo"`
 	Renderer     string          `yaml:"renderer"`
@@ -106,6 +107,14 @@ func (s Settings) Validate() error {
 
 func finiteRange(value, min, max float64) bool {
 	return !math.IsNaN(value) && !math.IsInf(value, 0) && value >= min && value <= max
+}
+
+// TerminalViewport returns the requested bounds before fitting the current terminal.
+func (s Settings) TerminalViewport() (int, int) {
+	if s.Fullscreen {
+		return math.MaxInt, math.MaxInt
+	}
+	return s.Width, s.Height
 }
 
 // EngineConfig converts validated settings into runtime configuration.

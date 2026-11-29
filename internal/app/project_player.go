@@ -11,6 +11,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mirstar13/go-3d-graphics/internal/audio"
+	"github.com/mirstar13/go-3d-graphics/internal/config"
 	"github.com/mirstar13/go-3d-graphics/internal/engine"
 	"github.com/mirstar13/go-3d-graphics/internal/game"
 	"github.com/mirstar13/go-3d-graphics/internal/input"
@@ -110,10 +111,14 @@ func (m *projectPlayer) reset() error {
 	m.last = time.Now()
 	return nil
 }
+func (m *projectPlayer) nextFrame() tea.Cmd {
+	return tea.Tick(m.budget, func(t time.Time) tea.Msg { return editorTick(t) })
+}
+
 func (m *projectPlayer) Init() tea.Cmd {
 	commands := []tea.Cmd{waitAudio(m.audio)}
 	if !m.menu {
-		commands = append(commands, nextEditorTick())
+		commands = append(commands, m.nextFrame())
 	}
 	if m.present != nil {
 		commands = append(commands, pollPlayerTerminal())
@@ -150,7 +155,7 @@ func (m *projectPlayer) startRound() (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	m.menu = false
-	return m, tea.Batch(tea.EnableMouseCellMotion, nextEditorTick())
+	return m, tea.Batch(tea.EnableMouseCellMotion, m.nextFrame())
 }
 func (m *projectPlayer) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, ok := msg.(playerResizePoll); ok {
@@ -251,7 +256,7 @@ func (m *projectPlayer) update(msg tea.Msg, nowFn func() time.Time) (tea.Model, 
 			if m.manualTicks {
 				return m, nil
 			}
-			return m, nextEditorTick()
+			return m, m.nextFrame()
 		}
 		m.pointer.Reset(false)
 		m.dragging, m.mouseLook = false, false
@@ -286,7 +291,7 @@ func (m *projectPlayer) update(msg tea.Msg, nowFn func() time.Time) (tea.Model, 
 				if m.err != nil {
 					return m, tea.Quit
 				}
-				return m, nextEditorTick()
+				return m, m.nextFrame()
 			}
 			return m, nil
 		}
@@ -428,20 +433,20 @@ func (m *projectPlayer) renderView() string {
 	return terminal.CenteredGameView(hud, rows, w, m.width, m.height)
 }
 
-func runProjectPlayer(root, id string, firstPerson bool, color string, options physics.Options, width, height int) error {
-	return runPlayer(root, gameProfile{player: id, firstPerson: firstPerson}, false, color, options, width, height)
+func runProjectPlayer(root, id string, firstPerson bool, settings config.Settings) error {
+	return runPlayer(root, gameProfile{player: id, firstPerson: firstPerson}, false, settings)
 }
 
-func runPlayer(root string, profile gameProfile, screens bool, color string, options physics.Options, width, height int) error {
+func runPlayer(root string, profile gameProfile, screens bool, settings config.Settings) error {
 	p, err := project.Open(root)
 	if err != nil {
 		return err
 	}
-	mode, _ := terminal.ResolveColorMode(color)
-	m := &projectPlayer{colorMode: mode, project: p, options: options, playerID: profile.player, width: 80, height: 24, screens: screens, menu: screens, help: profile.help, newControl: profile.controls}
+	mode, _ := terminal.ResolveColorMode(settings.Color)
+	m := &projectPlayer{colorMode: mode, project: p, options: settings.Physics.WorldOptions(), budget: time.Duration(float64(time.Second) / settings.FPS), playerID: profile.player, width: 80, height: 24, screens: screens, menu: screens, help: profile.help, newControl: profile.controls}
 	m.audio = audio.NewNative()
 	defer m.audio.Close()
-	m.requestedWidth, m.requestedHeight = width, height
+	m.requestedWidth, m.requestedHeight = settings.TerminalViewport()
 	if profile.firstPerson {
 		m.room = &switchRoom{}
 	}
@@ -449,10 +454,11 @@ func runPlayer(root string, profile gameProfile, screens bool, color string, opt
 		return err
 	}
 	defer func() { m.session.Close() }()
-	if os.Getenv("GRAPHICS_ADAPTIVE_QUALITY") == "1" {
-		err = runAdaptivePlayer(m)
+	m.adaptive = os.Getenv("GRAPHICS_ADAPTIVE_QUALITY") == "1"
+	if settings.Fullscreen || m.adaptive {
+		err = runLatestFramePlayer(m)
 	} else {
-		_, err = tea.NewProgram(m, tea.WithAltScreen(), tea.WithReportFocus(), tea.WithMouseCellMotion()).Run()
+		_, err = tea.NewProgram(m, tea.WithFPS(int(settings.FPS+.5)), tea.WithAltScreen(), tea.WithReportFocus(), tea.WithMouseCellMotion()).Run()
 	}
 	if err != nil {
 		return err

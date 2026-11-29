@@ -59,6 +59,7 @@ func newSettingsModel(settings config.Settings, path string) settingsModel {
 			{"Sleeping", strconv.FormatBool(settings.Physics.Sleeping), toggle, "Let settled contact islands sleep; impacts and support changes wake them."},
 			{"Sphere CCD", strconv.FormatBool(settings.Physics.CCD), toggle, "Default sphere sweeps against static planes, boxes, and meshes. Other pairs remain discrete."},
 			{"Interpolation", strconv.FormatBool(settings.Physics.Interpolation), toggle, "Smooth running body poses with up to one tick of visual latency; debug views stay exact."},
+			{"Fullscreen terminal", strconv.FormatBool(settings.Fullscreen), toggle, "Fill the usable terminal on every resize, including editor Play."},
 		},
 	}
 }
@@ -97,6 +98,7 @@ func (m settingsModel) values() (config.Settings, error) {
 	s.Profiling = m.fields[13].value == "true"
 	s.Physics.Sleeping = m.fields[19].value == "true"
 	s.Physics.CCD = m.fields[20].value == "true"
+	s.Fullscreen = m.fields[22].value == "true"
 	s.Physics.Interpolation = m.fields[21].value == "true"
 	return s, s.Validate()
 }

@@ -29,7 +29,7 @@ func RunExample(root, name string) error {
 		return fmt.Errorf("unknown example game %q", name)
 	}
 	settings := config.Default()
-	return runPlayer(root, profile, true, settings.Color, settings.Physics.WorldOptions(), settings.Width, settings.Height)
+	return runPlayer(root, profile, true, settings)
 }
 
 func bankShotControls() playerControl {

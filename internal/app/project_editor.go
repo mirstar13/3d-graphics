@@ -154,7 +154,8 @@ func (m *projectEditorModel) renderPreview() {
 	if m.gameViewActive() {
 		w = max(1, m.width-1)
 		h = max(1, m.height-1-strings.Count(objectiveHUD(m.play.Objective()), "\n"))
-		w, h = terminal.FitViewport(m.settings.Width, m.settings.Height, w, h)
+		requestedWidth, requestedHeight := m.settings.TerminalViewport()
+		w, h = terminal.FitViewport(requestedWidth, requestedHeight, w, h)
 	}
 	if m.previewRenderer == nil {
 		m.previewRenderer = terminal.NewTerminalRenderer(bufio.NewWriter(io.Discard), h, w)

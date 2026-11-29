@@ -320,3 +320,19 @@ func TestEditorSidebarClickAndUndo(t *testing.T) {
 		t.Fatal("mouse edit did not enter undo history")
 	}
 }
+
+func TestFullscreenEditorPlayFollowsTerminalSize(t *testing.T) {
+	m := inputEditor(t)
+	m.settings.Fullscreen = true
+	m.settings.Width, m.settings.Height = 80, 24
+	m.startPlay()
+	defer m.stopPlay()
+	for _, size := range []tea.WindowSizeMsg{{Width: 239, Height: 54}, {Width: 320, Height: 120}, {Width: 92, Height: 32}} {
+		next, _ := m.Update(size)
+		m = next.(projectEditorModel)
+		hudRows := 1 + strings.Count(objectiveHUD(m.play.Objective()), "\n")
+		if len(m.frame[0]) != size.Width-1 || len(m.frame) != size.Height-hudRows {
+			t.Fatalf("terminal %dx%d, HUD %d rows, scene %dx%d", size.Width, size.Height, hudRows, len(m.frame[0]), len(m.frame))
+		}
+	}
+}
