@@ -2,7 +2,6 @@ package app
 
 import (
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/mirstar13/go-3d-graphics/internal/engine"
 	"github.com/mirstar13/go-3d-graphics/internal/terminal"
 	"strings"
 )
@@ -53,7 +52,7 @@ func (m *projectEditorModel) viewportMouse(msg tea.MouseMsg) {
 func (m *projectEditorModel) colorPreview(renderer *terminal.TerminalRenderer, x, y int) {
 	m.coloredFrame = nil
 	if m.colorMode != "" && m.colorMode != "none" {
-		m.coloredFrame = coloredRows(renderer, x, y, m.colorMode)
+		m.coloredFrame = renderer.ColoredSceneRows(x, y, m.colorMode)
 	}
 }
 
@@ -75,48 +74,4 @@ func (m projectEditorModel) stylePreview(view string) string {
 		view = strings.Join(lines, "\n")
 	}
 	return view
-}
-
-func coloredRows(renderer *terminal.TerminalRenderer, x, y int, mode string) []string {
-	rows := make([]string, 0, len(renderer.Surface))
-	codes := map[engine.Color]string{}
-	var line strings.Builder
-	line.Grow(renderer.Width * renderer.Height * 3)
-	for i, cells := range renderer.Surface {
-		start := line.Len()
-		var last engine.Color
-		previous := ""
-		for j, glyph := range cells {
-			color := renderer.ColorBuffer[i][j]
-			if i == y && j == x {
-				glyph, color = '+', engine.ColorWhite
-			}
-			if glyph != ' ' {
-				if previous == "" || last != color {
-					last = color
-					code, ok := codes[color]
-					if !ok {
-						code = terminal.Foreground(color, mode)
-						if code == "\x1b[30m" {
-							code = "\x1b[90m"
-						}
-						codes[color] = code
-					}
-					if code != previous {
-						line.WriteString(code)
-						previous = code
-					}
-				}
-				if x < 0 || glyph != '+' {
-					glyph = engine.FILLED_CHAR
-				}
-			}
-			line.WriteRune(glyph)
-		}
-		if previous != "" {
-			line.WriteString("\x1b[0m")
-		}
-		rows = append(rows, line.String()[start:])
-	}
-	return rows
 }

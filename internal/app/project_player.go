@@ -421,13 +421,17 @@ func (m *projectPlayer) renderView() string {
 	aimX, aimY := -1, -1
 	if m.room != nil {
 		aimX, aimY = w/2, h/2
-		r.Surface[aimY][aimX] = '+'
 	}
 	var rows []string
 	if m.colorMode != "" && m.colorMode != "none" {
-		rows = coloredRows(r, aimX, aimY, m.colorMode)
+		rows = r.ColoredSceneRows(aimX, aimY, m.colorMode)
 	} else {
 		m.glyphRows = terminal.GlyphRows(m.glyphRows, r.Surface)
+		if aimX >= 0 {
+			row := []rune(m.glyphRows[aimY])
+			row[aimX] = '+'
+			m.glyphRows[aimY] = string(row)
+		}
 		rows = m.glyphRows
 	}
 	return terminal.CenteredGameView(hud, rows, w, m.width, m.height)

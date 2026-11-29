@@ -101,7 +101,22 @@ var terminalPalette = func() []engine.Color {
 
 // Foreground maps RGB colors into the selected terminal palette.
 func Foreground(c engine.Color, mode string) string {
+	return ansiColor(c, mode, false)
+}
+
+func background(c engine.Color, mode string) string {
+	return ansiColor(c, mode, true)
+}
+
+func ansiColor(c engine.Color, mode string, bg bool) string {
+	base := 30
+	if bg {
+		base = 40
+	}
 	if mode == "truecolor" || mode == "" {
+		if bg {
+			return fmt.Sprintf("\033[48;2;%d;%d;%dm", c.R, c.G, c.B)
+		}
 		return c.ToANSI()
 	}
 	palette := terminalPalette[:16]
@@ -117,12 +132,12 @@ func Foreground(c engine.Color, mode string) string {
 		}
 	}
 	if mode == "256" {
-		return fmt.Sprintf("\033[38;5;%dm", best)
+		return fmt.Sprintf("\033[%d;5;%dm", base+8, best)
 	}
 	if best < 8 {
-		return fmt.Sprintf("\033[%dm", 30+best)
+		return fmt.Sprintf("\033[%dm", base+best)
 	}
-	return fmt.Sprintf("\033[%dm", 90+best-8)
+	return fmt.Sprintf("\033[%dm", base+60+best-8)
 }
 
 // ResolveColorMode resolves a configured palette using the current terminal environment.
