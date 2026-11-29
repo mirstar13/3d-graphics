@@ -80,8 +80,11 @@ func (m projectEditorModel) stylePreview(view string) string {
 func coloredRows(renderer *terminal.TerminalRenderer, x, y int, mode string) []string {
 	rows := make([]string, 0, len(renderer.Surface))
 	codes := map[engine.Color]string{}
+	var line strings.Builder
+	line.Grow(renderer.Width * renderer.Height * 3)
 	for i, cells := range renderer.Surface {
-		var line strings.Builder
+		start := line.Len()
+		var last engine.Color
 		previous := ""
 		for j, glyph := range cells {
 			color := renderer.ColorBuffer[i][j]
@@ -89,17 +92,20 @@ func coloredRows(renderer *terminal.TerminalRenderer, x, y int, mode string) []s
 				glyph, color = '+', engine.ColorWhite
 			}
 			if glyph != ' ' {
-				code, ok := codes[color]
-				if !ok {
-					code = terminal.Foreground(color, mode)
-					if code == "\x1b[30m" {
-						code = "\x1b[90m"
+				if previous == "" || last != color {
+					last = color
+					code, ok := codes[color]
+					if !ok {
+						code = terminal.Foreground(color, mode)
+						if code == "\x1b[30m" {
+							code = "\x1b[90m"
+						}
+						codes[color] = code
 					}
-					codes[color] = code
-				}
-				if code != previous {
-					line.WriteString(code)
-					previous = code
+					if code != previous {
+						line.WriteString(code)
+						previous = code
+					}
 				}
 				if x < 0 || glyph != '+' {
 					glyph = engine.FILLED_CHAR
@@ -110,7 +116,7 @@ func coloredRows(renderer *terminal.TerminalRenderer, x, y int, mode string) []s
 		if previous != "" {
 			line.WriteString("\x1b[0m")
 		}
-		rows = append(rows, line.String())
+		rows = append(rows, line.String()[start:])
 	}
 	return rows
 }

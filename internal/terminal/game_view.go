@@ -11,6 +11,11 @@ func CenteredGameView(hud string, rows []string, frameWidth, columns, height int
 	}
 	left := strings.Repeat(" ", max(0, (columns-1-frameWidth)/2))
 	var out strings.Builder
+	size := len(hud) + (available-len(rows))/2 + len(rows)*(len(left)+1)
+	for _, row := range rows {
+		size += len(row)
+	}
+	out.Grow(size)
 	out.WriteString(hud)
 	out.WriteByte('\n')
 	out.WriteString(strings.Repeat("\n", (available-len(rows))/2))
