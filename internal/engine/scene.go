@@ -1,5 +1,7 @@
 package engine
 
+import "slices"
+
 // SceneNode represents a node in the scene graph
 // Object can be any geometry type: *Triangle, *Quad, *Line, *Mesh, *Circle, *Point
 type SceneNode struct {
@@ -67,14 +69,20 @@ func NewSceneNodeWithObject(name string, obj any) *SceneNode {
 
 // AddNode adds a node to the scene
 func (s *Scene) AddNode(node *SceneNode) {
-	s.Root.AddChild(node)
-	s.AllNodes[node.Name] = node
+	s.AddNodeTo(node, s.Root)
 }
 
 // AddNodeTo adds a node as a child of a parent
 func (s *Scene) AddNodeTo(node *SceneNode, parent *SceneNode) {
 	parent.AddChild(node)
+	s.indexSubtree(node)
+}
+
+func (s *Scene) indexSubtree(node *SceneNode) {
 	s.AllNodes[node.Name] = node
+	for _, child := range node.Children {
+		s.indexSubtree(child)
+	}
 }
 
 // RemoveNode removes a node from the scene
@@ -82,7 +90,16 @@ func (s *Scene) RemoveNode(node *SceneNode) {
 	if node.Parent != nil {
 		node.Parent.RemoveChild(node)
 	}
-	delete(s.AllNodes, node.Name)
+	s.unindexSubtree(node)
+}
+
+func (s *Scene) unindexSubtree(node *SceneNode) {
+	if s.AllNodes[node.Name] == node {
+		delete(s.AllNodes, node.Name)
+	}
+	for _, child := range node.Children {
+		s.unindexSubtree(child)
+	}
 }
 
 // FindNode finds a node by name
@@ -196,7 +213,7 @@ func (sn *SceneNode) AddChild(child *SceneNode) {
 func (sn *SceneNode) RemoveChild(child *SceneNode) {
 	for i, c := range sn.Children {
 		if c == child {
-			sn.Children = append(sn.Children[:i], sn.Children[i+1:]...)
+			sn.Children = slices.Delete(sn.Children, i, i+1)
 			child.Parent = nil
 			child.Transform.SetParent(nil)
 			break

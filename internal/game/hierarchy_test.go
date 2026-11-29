@@ -68,6 +68,10 @@ func TestNestedRuntimeTransformsAndDestruction(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []EntityID{rootID, childID, leafID} {
+		slot := &s.entities[id.slot]
+		if slot.node != nil || slot.description != (project.Entity{}) {
+			t.Fatal("vacated entity slot retained scene data")
+		}
 		if _, err = s.State(id); err == nil {
 			t.Fatal("stale descendant survived")
 		}

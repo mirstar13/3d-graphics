@@ -391,8 +391,7 @@ func (s *Session) QueueDestroy(id EntityID) error {
 				}
 			}
 			s.Scene.RemoveNode(child.node)
-			child.active = false
-			child.generation++
+			*child = entity{generation: child.generation + 1}
 		}
 		return nil
 	})

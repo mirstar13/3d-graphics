@@ -193,3 +193,18 @@ func TestFittedBoundsEncloseUnevenPointCloud(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoveAndReattachSubtree(t *testing.T) {
+	s := NewScene()
+	parent, child := NewSceneNode("parent"), NewSceneNode("child")
+	s.AddNode(parent)
+	s.AddNodeTo(child, parent)
+	s.RemoveNode(parent)
+	if len(s.AllNodes) != 1 || len(s.Root.Children) != 0 || (cap(s.Root.Children) > 0 && s.Root.Children[:1][0] != nil) {
+		t.Fatal("detached subtree retained by scene")
+	}
+	s.AddNode(parent)
+	if s.FindNode("child") != child || child.Parent != parent {
+		t.Fatal("reattached subtree missing from index")
+	}
+}
