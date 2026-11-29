@@ -123,6 +123,30 @@ func (r *TerminalRenderer) fillTriangleWithPerPixelLighting(t *engine.Triangle, 
 	maxX := min(r.ClipMaxX-1, int(math.Floor(math.Max(x0, math.Max(x1, x2)))))
 	minY := max(r.ClipMinY, int(math.Floor(math.Min(y0, math.Min(y1, y2)))))
 	maxY := min(r.ClipMaxY-1, int(math.Floor(math.Max(y0, math.Max(y1, y2)))))
+	if r.sampleCount <= 1 {
+		for y := minY; y <= maxY; y++ {
+			depth, colors, glyphs := r.ZBuffer[y], r.ColorBuffer[y], r.Surface[y]
+			py := float64(y) + .5
+			for x := minX; x <= maxX; x++ {
+				px := float64(x) + .5
+				a := edge(x1, y1, x2, y2, px, py) / area
+				b := edge(x2, y2, x0, y0, px, py) / area
+				c := 1 - a - b
+				if !insideEdge(a, x1, y1, x2, y2, area) || !insideEdge(b, x2, y2, x0, y0, area) || !insideEdge(c, x0, y0, x1, y1, area) || !r.acceptLODCell(x, y) {
+					continue
+				}
+				az, bz, cz := a/z0, b/z1, c/z2
+				invZ := az + bz + cz
+				z := 1 / invZ
+				if z < camera.Near || z > camera.Far || z >= depth[x] {
+					continue
+				}
+				color := r.shadePerspectiveWeights(t, camera, normal, az/invZ, bz/invZ, cz/invZ)
+				depth[x], colors[x], glyphs[x] = z, color, r.resolvedGlyph(color, z)
+			}
+		}
+		return
+	}
 	samples := r.sampleOffsets()
 	for y := minY; y <= maxY; y++ {
 		for x := minX; x <= maxX; x++ {
@@ -147,10 +171,7 @@ func (r *TerminalRenderer) fillTriangleWithPerPixelLighting(t *engine.Triangle, 
 				count++
 				invZ := a/z0 + b/z1 + c/z2
 				z := 1 / invZ
-				previous := r.ZBuffer[y][x]
-				if r.sampleCount > 1 {
-					previous = r.sampleDepth[(y*r.Width+x)*r.sampleCount+s]
-				}
+				previous := r.sampleDepth[(y*r.Width+x)*r.sampleCount+s]
 				if z < camera.Near || z > camera.Far || z >= previous {
 					continue
 				}
@@ -165,15 +186,9 @@ func (r *TerminalRenderer) fillTriangleWithPerPixelLighting(t *engine.Triangle, 
 			color := r.shadeTriangleAtWeights(t, camera, normal, z0, z1, z2, a, b, c)
 			for s := range samples {
 				if visible[s] {
-					if r.sampleCount > 1 {
-						i := (y*r.Width+x)*r.sampleCount + s
-						r.sampleDepth[i] = depths[s]
-						r.sampleColor[i] = color
-					} else {
-						r.ZBuffer[y][x] = depths[s]
-						r.ColorBuffer[y][x] = color
-						r.Surface[y][x] = r.resolvedGlyph(color, depths[s])
-					}
+					i := (y*r.Width+x)*r.sampleCount + s
+					r.sampleDepth[i] = depths[s]
+					r.sampleColor[i] = color
 				}
 			}
 		}
@@ -183,7 +198,10 @@ func (r *TerminalRenderer) fillTriangleWithPerPixelLighting(t *engine.Triangle, 
 // shadeTriangleAtWeights reconstructs perspective-correct world coordinates and UVs.
 func (r *TerminalRenderer) shadeTriangleAtWeights(t *engine.Triangle, camera *engine.Camera, normal engine.Point, z0, z1, z2, a, b, c float64) engine.Color {
 	invZ := a/z0 + b/z1 + c/z2
-	a, b, c = a/z0/invZ, b/z1/invZ, c/z2/invZ
+	return r.shadePerspectiveWeights(t, camera, normal, a/z0/invZ, b/z1/invZ, c/z2/invZ)
+}
+
+func (r *TerminalRenderer) shadePerspectiveWeights(t *engine.Triangle, camera *engine.Camera, normal engine.Point, a, b, c float64) engine.Color {
 	world := engine.Point{X: a*t.P0.X + b*t.P1.X + c*t.P2.X, Y: a*t.P0.Y + b*t.P1.Y + c*t.P2.Y, Z: a*t.P0.Z + b*t.P1.Z + c*t.P2.Z}
 	u, v := a*t.UV0.U+b*t.UV1.U+c*t.UV2.U, a*t.UV0.V+b*t.UV1.V+c*t.UV2.V
 	return r.shadeFragment(t, camera, normal, world, u, v)
