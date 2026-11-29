@@ -52,7 +52,8 @@ func (m *projectEditorModel) viewportMouse(msg tea.MouseMsg) {
 func (m *projectEditorModel) colorPreview(renderer *terminal.TerminalRenderer, x, y int) {
 	m.coloredFrame = nil
 	if m.colorMode != "" && m.colorMode != "none" {
-		m.coloredFrame = renderer.ColoredSceneRows(x, y, m.colorMode, terminal.SubcellOutput(m.settings.OverlayOutput))
+		m.coloredFrame = renderer.ColoredSceneRows(x, y, m.colorMode, terminal.SubcellOutput(m.settings.OverlayOutput),
+			terminal.SceneOverlays{Texture: m.hudTexture, Silhouettes: m.settings.SubcellSilhouettes})
 	}
 }
 

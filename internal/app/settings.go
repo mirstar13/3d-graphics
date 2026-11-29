@@ -62,6 +62,7 @@ func newSettingsModel(settings config.Settings, path string) settingsModel {
 			{"Interpolation", strconv.FormatBool(settings.Physics.Interpolation), toggle, "Smooth running body poses with up to one tick of visual latency; debug views stay exact."},
 			{"Fullscreen terminal", strconv.FormatBool(settings.Fullscreen), toggle, "Fill the usable terminal on every resize, including editor Play."},
 			{"Overlay output", settings.OverlayOutput, terminal.SubcellOutputs, "Subcell glyphs for the game and editor reticle. Sextants depend on font coverage."},
+			{"Subcell silhouettes", strconv.FormatBool(settings.SubcellSilhouettes), toggle, "Reconstruct corners at depth discontinuities in project viewports."},
 		},
 	}
 }
@@ -102,6 +103,7 @@ func (m settingsModel) values() (config.Settings, error) {
 	s.Physics.CCD = m.fields[20].value == "true"
 	s.Fullscreen = m.fields[22].value == "true"
 	s.OverlayOutput = m.fields[23].value
+	s.SubcellSilhouettes = m.fields[24].value == "true"
 	s.Physics.Interpolation = m.fields[21].value == "true"
 	return s, s.Validate()
 }

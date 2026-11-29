@@ -35,7 +35,8 @@ type benchmarkOptions struct {
 	duration                                                      time.Duration
 	paced, live, detail, worker, probe, adaptive                  bool
 	memoryBytes                                                   uint64
-	overlayOutput                                                 string
+	overlayOutput, hudTexture                                     string
+	subcellSilhouettes                                            bool
 }
 
 type benchmarkFrame struct {
@@ -64,6 +65,7 @@ type benchmarkResult struct {
 
 	RasterDriver, FilterDriver, Transport, Presentation string
 	OverlayOutput                                       string `json:",omitempty"`
+	HUDTexture, SubcellSilhouettes                      bool   `json:",omitempty"`
 	Frames                                              []benchmarkFrame
 	GC                                                  benchmarkGC
 	WorkerGC                                            *benchmarkGC
@@ -92,6 +94,8 @@ func RunTerminalBenchmark(args []string) error {
 	f.StringVar(&o.profile, "profile", "render", "render or gameplay")
 	f.StringVar(&o.raster, "raster", "batched", "single, tiles, jobs, batched, or gl")
 	f.StringVar(&o.filter, "filter", "none", "none, cpu, or gl")
+	f.StringVar(&o.hudTexture, "hud-texture", "", "Switch Room: PNG, JPEG, or GIF HUD texture")
+	f.BoolVar(&o.subcellSilhouettes, "subcell-silhouettes", false, "Switch Room: reconstruct subcell corners near depth discontinuities")
 	f.StringVar(&o.overlayOutput, "overlay-output", "quadrant", "Switch Room: text, half-block, quadrant, sextant, or braille")
 	f.StringVar(&o.color, "color", "truecolor", "terminal color mode")
 	f.StringVar(&o.viewport, "viewport", "fixed", "fixed, centered, or full")
@@ -166,6 +170,9 @@ func RunTerminalBenchmark(args []string) error {
 	if o.presenter != "auto" && ((o.presenter != "latest" && o.presenter != "tea") || o.workload != "switch-room" || !o.paced || o.profile != "gameplay") {
 		return errors.New("explicit presenter requires a paced Switch Room gameplay replay and must be tea or latest")
 	}
+	if (o.hudTexture != "" || o.subcellSilhouettes) && (o.workload != "switch-room" || o.profile != "gameplay") {
+		return errors.New("HUD textures and subcell silhouettes require a Switch Room gameplay replay")
+	}
 	if o.workload == "fxaa" && o.profile == "gameplay" {
 		return errors.New("isolated FXAA requires the render profile")
 	}
@@ -178,6 +185,9 @@ func RunTerminalBenchmark(args []string) error {
 	mode, err := terminal.ResolveColorMode(o.color)
 	if err != nil {
 		return err
+	}
+	if (o.hudTexture != "" || o.subcellSilhouettes) && (mode == "none" || o.overlayOutput == "text") {
+		return errors.New("HUD textures and subcell silhouettes require a color subcell output")
 	}
 	o.color = mode
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -460,7 +470,13 @@ func runTerminalReplay(ctx context.Context, o benchmarkOptions) (benchmarkResult
 			return out, err
 		}
 		out.OverlayOutput = o.overlayOutput
-		player = &projectPlayer{project: p, overlayOutput: terminal.SubcellOutput(o.overlayOutput), room: &switchRoom{}, playerID: "player",
+		out.HUDTexture, out.SubcellSilhouettes = o.hudTexture != "", o.subcellSilhouettes
+		output := terminal.SubcellOutput(o.overlayOutput)
+		patch, err := loadHUDTexture(o.hudTexture, output)
+		if err != nil {
+			return out, err
+		}
+		player = &projectPlayer{project: p, overlayOutput: output, overlays: terminal.SceneOverlays{Texture: patch, Silhouettes: o.subcellSilhouettes}, room: &switchRoom{}, playerID: "player",
 			options: physics.DefaultOptions(), colorMode: o.color, renderer: r, manualTicks: true,
 			drawFrame: drawFrame, frameClock: func() time.Time { return clock }}
 		if err := player.reset(); err != nil {

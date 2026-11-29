@@ -18,18 +18,56 @@ type overlayCell struct {
 
 const strokeGrid = 12 // Divisible by every supported subcell grid dimension.
 
-func (c overlayCell) composite(scene, ink engine.Color, layout subcellLayout) subcellColor {
-	if c.stroke.Empty() {
-		return subcellColor{'+', ink, scene}
-	}
-	var samples [8]engine.Color
+func blendMask(samples *[8]engine.Color, ink engine.Color, mask image.Rectangle, layout subcellLayout) {
 	w, h := strokeGrid/layout.width, strokeGrid/layout.height
 	for y := range layout.height {
 		for x := range layout.width {
-			overlap := c.stroke.Intersect(image.Rect(x*w, y*h, (x+1)*w, (y+1)*h))
+			overlap := mask.Intersect(image.Rect(x*w, y*h, (x+1)*w, (y+1)*h))
 			alpha := overlap.Dx() * overlap.Dy() * 255 / (w * h)
-			samples[y*layout.width+x] = blendSubcell(color.NRGBA{R: ink.R, G: ink.G, B: ink.B, A: uint8(alpha)}, scene)
+			i := y*layout.width + x
+			samples[i] = blendSubcell(color.NRGBA{R: ink.R, G: ink.G, B: ink.B, A: uint8(alpha)}, samples[i])
 		}
+	}
+}
+
+type SceneOverlays struct {
+	Texture     *TexturePatch
+	Silhouettes bool
+}
+
+func composeCell(base engine.Color, corner int, edge engine.Color, texture *textureCell, reticle *overlayCell, layout subcellLayout) subcellColor {
+	if texture != nil && texture.opaque && reticle == nil {
+		return texture.fitted
+	}
+	var samples [8]engine.Color
+	n := layout.width * layout.height
+	for i := range n {
+		samples[i] = base
+	}
+	if corner >= 0 {
+		const side = strokeGrid / 2
+		x, y := corner%2*side, corner/2*side
+		blendMask(&samples, edge, image.Rect(x, y, x+side, y+side), layout)
+	}
+	if texture != nil {
+		for i := range n {
+			samples[i] = blendSubcell(texture.samples[i], samples[i])
+		}
+	}
+	if reticle != nil {
+		var sum rgbSum
+		for _, c := range samples[:n] {
+			sum.add(c)
+		}
+		bg := sum.mean()
+		ink := engine.ColorWhite
+		if fixedLuminance(bg) >= 160000 {
+			ink = engine.ColorBlack
+		}
+		if reticle.stroke.Empty() {
+			return subcellColor{'+', ink, bg}
+		}
+		blendMask(&samples, ink, reticle.stroke, layout)
 	}
 	return layout.fit(samples)
 }
@@ -61,43 +99,111 @@ func reticle(x, y, width, height int, output SubcellOutput) []overlayCell {
 	return cells
 }
 
+type compositedCell struct {
+	column int
+	color  subcellColor
+}
+
+func (r *TerminalRenderer) compositeRow(dst []compositedCell, y int, layout subcellLayout, markers []overlayCell, patch *TexturePatch, silhouettes bool) []compositedCell {
+	left, right := r.Width, 0
+	if len(markers) != 0 {
+		left, right = markers[0].x, markers[len(markers)-1].x+1
+	}
+	patchLeft := 0
+	if patch != nil && y < patch.height {
+		patchLeft = max(0, r.Width-patch.width-1)
+		left, right = min(left, patchLeft), max(right, min(r.Width, patchLeft+patch.width))
+	} else {
+		patch = nil
+	}
+	edgeRow := silhouettes && y > 0 && y < r.Height-1
+	if edgeRow {
+		left, right = min(left, 1), max(right, r.Width-1)
+	}
+	var top, depth, bottom []float64
+	if edgeRow {
+		top, depth, bottom = r.ZBuffer[y-1], r.ZBuffer[y], r.ZBuffer[y+1]
+	}
+	for x := left; x < right; x++ {
+		texture := patch.textureCellAt(x, y, patchLeft)
+		corner := -1
+		var edge engine.Color
+		if edgeRow && x > 0 && x < r.Width-1 && (texture == nil || !texture.opaque) {
+			z := depth[x]
+			cutTop, cutBottom := depthBreak(z, top[x]), depthBreak(z, bottom[x])
+			if cutTop && !cutBottom {
+				corner, edge = r.silhouetteCorner(x, y, z, top[x], false)
+			}
+			if cutBottom && !cutTop {
+				corner, edge = r.silhouetteCorner(x, y, z, bottom[x], true)
+			}
+		}
+		var marker *overlayCell
+		if len(markers) != 0 && markers[0].x == x {
+			marker = &markers[0]
+			markers = markers[1:]
+		}
+		if marker != nil || corner >= 0 || texture != nil {
+			base := r.ColorBuffer[y][x]
+			if r.Surface[y][x] == ' ' {
+				base = engine.ColorBlack
+			}
+			if edge == base {
+				corner = -1
+			}
+			if marker != nil || corner >= 0 || texture != nil {
+				dst = append(dst, compositedCell{x, composeCell(base, corner, edge, texture, marker, layout)})
+			}
+		}
+	}
+	return dst
+}
+
 // ColoredSceneRows encodes the scene with a sparse reticle overlay. Negative
 // coordinates omit the reticle. The scene buffers remain available to filters.
-func (r *TerminalRenderer) ColoredSceneRows(x, y int, mode string, output SubcellOutput) []string {
+func (r *TerminalRenderer) ColoredSceneRows(x, y int, mode string, output SubcellOutput, options SceneOverlays) []string {
 	rows := make([]string, 0, r.Height)
 	codes := map[engine.Color]string{}
 	overlay := reticle(x, y, r.Width, r.Height, output)
 	layout := output.layout()
+	patch := options.Texture
+	if patch != nil && (patch.output != output || output == "text") {
+		patch = nil
+	}
+	silhouettes := options.Silhouettes && output != "text"
 	var out strings.Builder
 	out.Grow(r.Width * r.Height * 3)
+	var scratch []compositedCell
 	for row, glyphs := range r.Surface {
 		start := out.Len()
 		var last engine.Color
 		previous := ""
-		nextOverlay := -1
-		if len(overlay) > 0 && overlay[0].y == row {
-			nextOverlay = overlay[0].x
+		count := 0
+		for count < len(overlay) && overlay[count].y == row {
+			count++
 		}
+		scratch = r.compositeRow(scratch[:0], row, layout, overlay[:count], patch, silhouettes)
+		overlay = overlay[count:]
+		cells := scratch
+		nextOverlay := -1
+		if len(cells) != 0 {
+			nextOverlay = cells[0].column
+		}
+		colors := r.ColorBuffer[row]
 		for col, glyph := range glyphs {
-			color := r.ColorBuffer[row][col]
 			if col == nextOverlay {
-				ink := engine.ColorWhite
-				if glyph == ' ' {
-					color = engine.ColorBlack
-				} else if 299*int(color.R)+587*int(color.G)+114*int(color.B) >= 160000 {
-					ink = engine.ColorBlack
-				}
-				cell := overlay[0].composite(color, ink, layout)
+				cell := cells[0].color
 				previous = cell.write(&out, mode)
 				out.WriteString("\x1b[49m")
 				last = cell.foreground
-				overlay = overlay[1:]
+				cells = cells[1:]
 				nextOverlay = -1
-				if len(overlay) > 0 && overlay[0].y == row {
-					nextOverlay = overlay[0].x
+				if len(cells) != 0 {
+					nextOverlay = cells[0].column
 				}
 				continue
 			}
+			color := colors[col]
 			if glyph != ' ' {
 				if previous == "" || last != color {
 					last = color

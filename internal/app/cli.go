@@ -52,6 +52,8 @@ func readCommand(args []string, output io.Writer) (config.Settings, commandOptio
 	flags.IntVar(&settings.TileSize, "tile-size", settings.TileSize, "CPU tile size")
 	flags.StringVar(&options.imageProtocol, "image-protocol", "", "texture preview pixel protocol: kitty or sixel")
 	flags.StringVar(&options.texturePreview, "preview-texture", "", "display a PNG, JPEG, or GIF as terminal cells")
+	flags.StringVar(&settings.HUDTexture, "hud-texture", "", "PNG, JPEG, or GIF overlay in the project viewport")
+	flags.BoolVar(&settings.SubcellSilhouettes, "subcell-silhouettes", false, "reconstruct subcell corners from scene depth in project viewports")
 	flags.StringVar(&settings.OverlayOutput, "overlay-output", settings.OverlayOutput, "text, half-block, quadrant, sextant, or braille")
 	flags.StringVar(&settings.Color, "color", settings.Color, "auto, none, 16, 256, or truecolor")
 	flags.Float64Var(&settings.FOVX, "fov-x", settings.FOVX, "horizontal camera FOV value")

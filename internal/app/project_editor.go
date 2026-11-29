@@ -53,6 +53,7 @@ type projectEditorModel struct {
 	modal, draft, pendingAction, message           string
 	frame, coloredFrame                            []string
 	colorMode                                      string
+	hudTexture                                     *terminal.TexturePatch
 	lastTick                                       time.Time
 	timerScheduled                                 bool
 	parentChoice                                   int
@@ -982,7 +983,13 @@ func (m projectEditorModel) View() string {
 	return m.stylePreview(view)
 }
 func runProjectEditor(settings config.Settings, path, action string) error {
+	patch, err := loadHUDTexture(settings.HUDTexture, terminal.SubcellOutput(settings.OverlayOutput))
+	if err != nil {
+		return err
+	}
 	m := newProjectEditor(settings)
+	m.hudTexture = patch
+	defer m.audio.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	m.lifetime = ctx
@@ -996,7 +1003,6 @@ func runProjectEditor(settings config.Settings, path, action string) error {
 			return err
 		}
 	}
-	defer m.audio.Close()
 	final, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithReportFocus()).Run()
 	if editor, ok := final.(projectEditorModel); ok && editor.play != nil {
 		editor.play.Close()

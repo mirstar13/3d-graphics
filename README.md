@@ -446,6 +446,21 @@ with alpha. Sixel uses a 64-color RGB palette. Select a pixel protocol your
 terminal supports. Pixel protocols are available in the standalone preview.
 Switch Room replays also accept `-overlay-output` on the Go benchmark command.
 
+To place an image over the top-right of the project viewport, pass
+`-hud-texture path/to/hud.png` when launching the editor or player.
+Opaque cells cache the fitted glyph and colors. Transparent cells blend their
+cached samples with the current scene. The patch fits within 16×8 cells.
+
+```sh
+go run . -editor -project examples/switch-room -color truecolor -hud-texture hud.png -subcell-silhouettes
+go run ./cmd/terminal-benchmark -profile gameplay -workload switch-room -viewport full -columns 320 -rows 120 -color truecolor -hud-texture hud.png -subcell-silhouettes -output subcells.json
+```
+
+`-subcell-silhouettes` is opt-in. It estimates corners at depth
+discontinuities using the neighboring cells. Both options use the selected
+subcell glyph format and need color output. To persist them, set
+`hud_texture` and `subcell_silhouettes` in the renderer YAML.
+
 ### Experimental offscreen triangle rendering
 
 With a compatible native driver, try:

@@ -45,7 +45,9 @@ type Settings struct {
 	FOVY         float64         `yaml:"fov_y"`
 	AutoOrbit    bool            `yaml:"auto_orbit"`
 
-	OverlayOutput string `yaml:"overlay_output,omitempty"`
+	OverlayOutput      string `yaml:"overlay_output,omitempty"`
+	HUDTexture         string `yaml:"hud_texture,omitempty"`
+	SubcellSilhouettes bool   `yaml:"subcell_silhouettes,omitempty"`
 }
 
 // Default returns a complete configuration using the available CPU parallelism.

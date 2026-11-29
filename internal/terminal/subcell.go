@@ -152,10 +152,8 @@ func TexturePreview(src image.Image, columns, rows int, output SubcellOutput, mo
 				continue
 			}
 			var samples [8]engine.Color
-			for j := range layout.height {
-				for i := range layout.width {
-					samples[j*layout.width+i] = textureSample(src, x*layout.width+i, y*layout.height+j, columns*layout.width, rows*layout.height)
-				}
+			for i, sample := range sampleTextureCell(src, x, y, columns, rows, layout) {
+				samples[i] = blendSubcell(sample, engine.ColorBlack)
 			}
 			layout.fit(samples).write(&out, mode)
 		}
@@ -165,6 +163,17 @@ func TexturePreview(src image.Image, columns, rows int, output SubcellOutput, mo
 		out.WriteByte('\n')
 	}
 	return out.String(), nil
+}
+
+func sampleTextureCell(src image.Image, x, y, columns, rows int, layout subcellLayout) [8]color.NRGBA {
+	var samples [8]color.NRGBA
+	for j := range layout.height {
+		for i := range layout.width {
+			c := imageSample(src, x*layout.width+i, y*layout.height+j, columns*layout.width, rows*layout.height)
+			samples[j*layout.width+i] = color.NRGBAModel.Convert(c).(color.NRGBA)
+		}
+	}
+	return samples
 }
 
 func textureSample(src image.Image, x, y, width, height int) engine.Color {
