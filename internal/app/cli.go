@@ -22,6 +22,8 @@ type commandOptions struct {
 	cpuProfile            string
 	memoryProfile         string
 	frameTrace            string
+	texturePreview        string
+	imageProtocol         string
 }
 
 func readCommand(args []string, output io.Writer) (config.Settings, commandOptions, error) {
@@ -48,6 +50,9 @@ func readCommand(args []string, output io.Writer) (config.Settings, commandOptio
 	flags.Float64Var(&settings.FPS, "fps", settings.FPS, "target frames per second")
 	flags.IntVar(&settings.Workers, "workers", settings.Workers, "CPU rendering workers")
 	flags.IntVar(&settings.TileSize, "tile-size", settings.TileSize, "CPU tile size")
+	flags.StringVar(&options.imageProtocol, "image-protocol", "", "texture preview pixel protocol: kitty or sixel")
+	flags.StringVar(&options.texturePreview, "preview-texture", "", "display a PNG, JPEG, or GIF as terminal cells")
+	flags.StringVar(&settings.OverlayOutput, "overlay-output", settings.OverlayOutput, "text, half-block, quadrant, sextant, or braille")
 	flags.StringVar(&settings.Color, "color", settings.Color, "auto, none, 16, 256, or truecolor")
 	flags.Float64Var(&settings.FOVX, "fov-x", settings.FOVX, "horizontal camera FOV value")
 	flags.Float64Var(&settings.FOVY, "fov-y", settings.FOVY, "vertical camera FOV value")
@@ -77,6 +82,9 @@ func readCommand(args []string, output io.Writer) (config.Settings, commandOptio
 			return settings, options, err
 		}
 	}
+	if options.imageProtocol != "" && (options.texturePreview == "" || (options.imageProtocol != "kitty" && options.imageProtocol != "sixel")) {
+		return settings, options, fmt.Errorf("-image-protocol requires -preview-texture and must be kitty or sixel")
+	}
 	return settings, options, settings.Validate()
 }
 
@@ -85,6 +93,12 @@ func Run() {
 	settings, options, err := readCommand(os.Args[1:], os.Stderr)
 	if err != nil {
 		if !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(os.Stderr, err)
+		}
+		return
+	}
+	if options.texturePreview != "" {
+		if err := previewTexture(options.texturePreview, options.imageProtocol, settings, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 		}
 		return

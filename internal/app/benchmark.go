@@ -35,6 +35,7 @@ type benchmarkOptions struct {
 	duration                                                      time.Duration
 	paced, live, detail, worker, probe, adaptive                  bool
 	memoryBytes                                                   uint64
+	overlayOutput                                                 string
 }
 
 type benchmarkFrame struct {
@@ -62,6 +63,7 @@ type benchmarkResult struct {
 	Delivery *benchmarkDelivery
 
 	RasterDriver, FilterDriver, Transport, Presentation string
+	OverlayOutput                                       string `json:",omitempty"`
 	Frames                                              []benchmarkFrame
 	GC                                                  benchmarkGC
 	WorkerGC                                            *benchmarkGC
@@ -90,6 +92,7 @@ func RunTerminalBenchmark(args []string) error {
 	f.StringVar(&o.profile, "profile", "render", "render or gameplay")
 	f.StringVar(&o.raster, "raster", "batched", "single, tiles, jobs, batched, or gl")
 	f.StringVar(&o.filter, "filter", "none", "none, cpu, or gl")
+	f.StringVar(&o.overlayOutput, "overlay-output", "quadrant", "Switch Room: text, half-block, quadrant, sextant, or braille")
 	f.StringVar(&o.color, "color", "truecolor", "terminal color mode")
 	f.StringVar(&o.viewport, "viewport", "fixed", "fixed, centered, or full")
 	f.StringVar(&o.output, "output", "", "JSON result file")
@@ -153,7 +156,7 @@ func RunTerminalBenchmark(args []string) error {
 		o.width, o.height = w, h
 	}
 	_, validMode := benchmarkModes[o.raster]
-	if !validMode || (o.filter != "none" && o.filter != "cpu" && o.filter != "gl") ||
+	if !validMode || !slices.Contains(terminal.SubcellOutputs, o.overlayOutput) || (o.filter != "none" && o.filter != "cpu" && o.filter != "gl") ||
 		(o.profile != "render" && o.profile != "gameplay") ||
 		(o.viewport != "fixed" && o.viewport != "centered" && o.viewport != "full") ||
 		o.fps < 1 || o.fps > 1000 || o.tile < 1 || o.warmup < 0 || o.frames < 0 ||
@@ -456,7 +459,8 @@ func runTerminalReplay(ctx context.Context, o benchmarkOptions) (benchmarkResult
 		if err != nil {
 			return out, err
 		}
-		player = &projectPlayer{project: p, room: &switchRoom{}, playerID: "player",
+		out.OverlayOutput = o.overlayOutput
+		player = &projectPlayer{project: p, overlayOutput: terminal.SubcellOutput(o.overlayOutput), room: &switchRoom{}, playerID: "player",
 			options: physics.DefaultOptions(), colorMode: o.color, renderer: r, manualTicks: true,
 			drawFrame: drawFrame, frameClock: func() time.Time { return clock }}
 		if err := player.reset(); err != nil {

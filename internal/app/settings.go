@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mirstar13/go-3d-graphics/internal/config"
 	"github.com/mirstar13/go-3d-graphics/internal/demo"
+	"github.com/mirstar13/go-3d-graphics/internal/terminal"
 )
 
 type settingField struct {
@@ -60,6 +61,7 @@ func newSettingsModel(settings config.Settings, path string) settingsModel {
 			{"Sphere CCD", strconv.FormatBool(settings.Physics.CCD), toggle, "Default sphere sweeps against static planes, boxes, and meshes. Other pairs remain discrete."},
 			{"Interpolation", strconv.FormatBool(settings.Physics.Interpolation), toggle, "Smooth running body poses with up to one tick of visual latency; debug views stay exact."},
 			{"Fullscreen terminal", strconv.FormatBool(settings.Fullscreen), toggle, "Fill the usable terminal on every resize, including editor Play."},
+			{"Overlay output", settings.OverlayOutput, terminal.SubcellOutputs, "Subcell glyphs for the game and editor reticle. Sextants depend on font coverage."},
 		},
 	}
 }
@@ -99,6 +101,7 @@ func (m settingsModel) values() (config.Settings, error) {
 	s.Physics.Sleeping = m.fields[19].value == "true"
 	s.Physics.CCD = m.fields[20].value == "true"
 	s.Fullscreen = m.fields[22].value == "true"
+	s.OverlayOutput = m.fields[23].value
 	s.Physics.Interpolation = m.fields[21].value == "true"
 	return s, s.Validate()
 }

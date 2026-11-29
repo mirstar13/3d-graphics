@@ -22,6 +22,7 @@ import (
 
 // projectPlayer owns the terminal while a saved scene runs outside the editor.
 type projectPlayer struct {
+	overlayOutput             terminal.SubcellOutput
 	qualityYaw, qualityPitch  float64
 	adaptive                  bool
 	present                   func(projectView)
@@ -424,7 +425,7 @@ func (m *projectPlayer) renderView() string {
 	}
 	var rows []string
 	if m.colorMode != "" && m.colorMode != "none" {
-		rows = r.ColoredSceneRows(aimX, aimY, m.colorMode)
+		rows = r.ColoredSceneRows(aimX, aimY, m.colorMode, m.overlayOutput)
 	} else {
 		m.glyphRows = terminal.GlyphRows(m.glyphRows, r.Surface)
 		if aimX >= 0 {
@@ -447,7 +448,7 @@ func runPlayer(root string, profile gameProfile, screens bool, settings config.S
 		return err
 	}
 	mode, _ := terminal.ResolveColorMode(settings.Color)
-	m := &projectPlayer{colorMode: mode, project: p, options: settings.Physics.WorldOptions(), budget: time.Duration(float64(time.Second) / settings.FPS), playerID: profile.player, width: 80, height: 24, screens: screens, menu: screens, help: profile.help, newControl: profile.controls}
+	m := &projectPlayer{colorMode: mode, overlayOutput: terminal.SubcellOutput(settings.OverlayOutput), project: p, options: settings.Physics.WorldOptions(), budget: time.Duration(float64(time.Second) / settings.FPS), playerID: profile.player, width: 80, height: 24, screens: screens, menu: screens, help: profile.help, newControl: profile.controls}
 	m.audio = audio.NewNative()
 	defer m.audio.Close()
 	m.requestedWidth, m.requestedHeight = settings.TerminalViewport()

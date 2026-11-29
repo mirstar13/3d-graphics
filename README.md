@@ -424,6 +424,28 @@ JSON include frame counts, tail latency, output bytes, and runtime metrics.
 Use `--count`, `--frames`, `--benchtime`, and `--scene` to control sweep
 length. `--help` lists available parameters.
 
+### Subcell outputs and texture previews
+
+Choose **Overlay output** in Settings or pass `-overlay-output`. The
+`quadrant` default uses 2×2 samples. `half-block` uses two stacked samples,
+`sextant` uses 2×3, `braille` uses 2×4 dots, and `text` uses plain glyphs.
+This setting affects the first-person and editor reticles. Sextants require
+font coverage for Symbols for Legacy Computing. Use `-color none` for
+monochrome output.
+
+```sh
+go run . -editor -project examples/switch-room -overlay-output braille
+go run . -preview-texture texture.png -overlay-output quadrant -color truecolor
+go run . -preview-texture texture.png -image-protocol kitty
+go run . -preview-texture texture.png -image-protocol sixel
+```
+
+The preview accepts PNG, JPEG, and GIF images. Text previews fit the terminal
+grid and approximate each cell with two colors. Kitty sends a full-color PNG
+with alpha. Sixel uses a 64-color RGB palette. Select a pixel protocol your
+terminal supports. Pixel protocols are available in the standalone preview.
+Switch Room replays also accept `-overlay-output` on the Go benchmark command.
+
 ### Experimental offscreen triangle rendering
 
 With a compatible native driver, try:

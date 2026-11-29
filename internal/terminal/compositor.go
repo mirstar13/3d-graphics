@@ -1,68 +1,73 @@
 package terminal
 
 import (
+	"image"
+	"image/color"
 	"strings"
 
 	"github.com/mirstar13/go-3d-graphics/internal/engine"
 )
 
-// Quadrant order is upper-left, upper-right, lower-left, lower-right.
-const (
-	upperLeft = 1 << iota
-	upperRight
-	lowerLeft
-	lowerRight
-)
-
+// Glyph masks use row-major bits starting at the upper-left sample.
 var quadrantGlyphs = [16]rune{' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█'}
 
 type overlayCell struct {
-	x, y int
-	mask int
+	x, y   int
+	stroke image.Rectangle
 }
 
-func (c overlayCell) write(out *strings.Builder, scene, ink engine.Color, mode string) string {
-	glyph := '+'
-	if c.mask != 0 {
-		glyph = quadrantGlyphs[c.mask]
+const strokeGrid = 12 // Divisible by every supported subcell grid dimension.
+
+func (c overlayCell) composite(scene, ink engine.Color, layout subcellLayout) subcellColor {
+	if c.stroke.Empty() {
+		return subcellColor{'+', ink, scene}
 	}
-	foreground := Foreground(ink, mode)
-	out.WriteString(foreground)
-	out.WriteString(background(scene, mode))
-	out.WriteRune(glyph)
-	out.WriteString("\x1b[49m")
-	return foreground
+	var samples [8]engine.Color
+	w, h := strokeGrid/layout.width, strokeGrid/layout.height
+	for y := range layout.height {
+		for x := range layout.width {
+			overlap := c.stroke.Intersect(image.Rect(x*w, y*h, (x+1)*w, (y+1)*h))
+			alpha := overlap.Dx() * overlap.Dy() * 255 / (w * h)
+			samples[y*layout.width+x] = blendSubcell(color.NRGBA{R: ink.R, G: ink.G, B: ink.B, A: uint8(alpha)}, scene)
+		}
+	}
+	return layout.fit(samples)
 }
 
-// reticle lists the touched cells in row order. The center is a text glyph
-// drawn over the scene color. Each arm exposes part of the underlying cell.
-func reticle(x, y, width, height int) []overlayCell {
+// The center remains a conventional plus at the aim cell. Narrow arm strokes
+// are sampled only in the adjacent cells, in row order for the ANSI encoder.
+func reticle(x, y, width, height int, output SubcellOutput) []overlayCell {
 	if x < 0 || x >= width || y < 0 || y >= height {
 		return nil
 	}
+	center := overlayCell{x: x, y: y}
+	if output == "text" {
+		return []overlayCell{center}
+	}
 	cells := make([]overlayCell, 0, 5)
 	if y > 0 {
-		cells = append(cells, overlayCell{x, y - 1, lowerLeft | lowerRight})
+		cells = append(cells, overlayCell{x, y - 1, image.Rect(4, 8, 6, 12)})
 	}
 	if x > 0 {
-		cells = append(cells, overlayCell{x - 1, y, upperRight | lowerRight})
+		cells = append(cells, overlayCell{x - 1, y, image.Rect(8, 4, 12, 6)})
 	}
-	cells = append(cells, overlayCell{x, y, 0})
+	cells = append(cells, center)
 	if x+1 < width {
-		cells = append(cells, overlayCell{x + 1, y, upperLeft | lowerLeft})
+		cells = append(cells, overlayCell{x + 1, y, image.Rect(0, 4, 4, 6)})
 	}
 	if y+1 < height {
-		cells = append(cells, overlayCell{x, y + 1, upperLeft | upperRight})
+		cells = append(cells, overlayCell{x, y + 1, image.Rect(4, 0, 6, 4)})
 	}
 	return cells
 }
 
 // ColoredSceneRows encodes the scene with a sparse reticle overlay. Negative
 // coordinates omit the reticle. The scene buffers remain available to filters.
-func (r *TerminalRenderer) ColoredSceneRows(x, y int, mode string) []string {
+func (r *TerminalRenderer) ColoredSceneRows(x, y int, mode string, output SubcellOutput) []string {
 	rows := make([]string, 0, r.Height)
 	codes := map[engine.Color]string{}
-	overlay := reticle(x, y, r.Width, r.Height)
+	overlay := reticle(x, y, r.Width, r.Height, output)
+	layout := output.layout()
 	var out strings.Builder
 	out.Grow(r.Width * r.Height * 3)
 	for row, glyphs := range r.Surface {
@@ -82,8 +87,10 @@ func (r *TerminalRenderer) ColoredSceneRows(x, y int, mode string) []string {
 				} else if 299*int(color.R)+587*int(color.G)+114*int(color.B) >= 160000 {
 					ink = engine.ColorBlack
 				}
-				previous = overlay[0].write(&out, color, ink, mode)
-				last = ink
+				cell := overlay[0].composite(color, ink, layout)
+				previous = cell.write(&out, mode)
+				out.WriteString("\x1b[49m")
+				last = cell.foreground
 				overlay = overlay[1:]
 				nextOverlay = -1
 				if len(overlay) > 0 && overlay[0].y == row {
@@ -107,9 +114,7 @@ func (r *TerminalRenderer) ColoredSceneRows(x, y int, mode string) []string {
 						previous = code
 					}
 				}
-				if glyph != '+' || x < 0 {
-					glyph = engine.FILLED_CHAR
-				}
+				glyph = engine.FILLED_CHAR
 			}
 			out.WriteRune(glyph)
 		}

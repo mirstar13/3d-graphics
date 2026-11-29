@@ -12,6 +12,7 @@ import (
 
 	"github.com/mirstar13/go-3d-graphics/internal/demo"
 	"github.com/mirstar13/go-3d-graphics/internal/engine"
+	"github.com/mirstar13/go-3d-graphics/internal/terminal"
 	"gopkg.in/yaml.v3"
 )
 
@@ -43,13 +44,15 @@ type Settings struct {
 	FOVX         float64         `yaml:"fov_x"`
 	FOVY         float64         `yaml:"fov_y"`
 	AutoOrbit    bool            `yaml:"auto_orbit"`
+
+	OverlayOutput string `yaml:"overlay_output,omitempty"`
 }
 
 // Default returns a complete configuration using the available CPU parallelism.
 func Default() Settings {
 	return Settings{Physics: defaultPhysics(),
 		Demo: 1, Renderer: "terminal", RenderMode: "single", AntiAliasing: "none",
-		Workers: runtime.GOMAXPROCS(0), TileSize: 32, FPS: 30, Color: "auto",
+		Workers: runtime.GOMAXPROCS(0), TileSize: 32, FPS: 30, Color: "auto", OverlayOutput: "quadrant",
 		ShowDebug: true, Profiling: true, FOVX: 60, FOVY: 30, AutoOrbit: true,
 	}
 }
@@ -91,6 +94,8 @@ func (s Settings) Validate() error {
 		return fmt.Errorf("anti_aliasing must be none, fxaa, msaa2, msaa4, or ssaa")
 	case !slices.Contains(ColorModes, s.Color):
 		return fmt.Errorf("color must be auto, none, 16, 256, or truecolor")
+	case s.OverlayOutput != "" && !slices.Contains(terminal.SubcellOutputs, s.OverlayOutput):
+		return fmt.Errorf("overlay_output must be text, half-block, quadrant, sextant, or braille")
 	case s.Workers < 1 || s.Workers > 1024:
 		return fmt.Errorf("workers must be between 1 and 1024")
 	case s.TileSize < 1 || s.TileSize > 1024:

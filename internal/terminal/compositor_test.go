@@ -2,6 +2,11 @@ package terminal
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"strings"
 	"testing"
@@ -20,14 +25,13 @@ func TestColoredReticleCompositesOverScene(t *testing.T) {
 		}
 	}
 	for _, mode := range []string{"truecolor", "256", "16"} {
-		rows := r.ColoredSceneRows(2, 1, mode)
-		for y, want := range []string{"▄", "▐+▌", "▀"} {
+		rows := r.ColoredSceneRows(2, 1, mode, "quadrant")
+		for y, want := range []string{"▖", "▝+▘", "▘"} {
 			// Extract only the overlay cells from the visual row.
 			visual := []rune(ansi.Strip(rows[y]))
 			got := string(visual[2])
 			if y == 1 {
 				got = string(visual[1:4])
-
 			}
 			if len(visual) != 5 || got != want {
 				t.Fatalf("%s row %d = %q", mode, y, string(visual))
@@ -39,8 +43,61 @@ func TestColoredReticleCompositesOverScene(t *testing.T) {
 		if r.Surface[1][2] != 'x' || r.ColorBuffer[1][2] != wall {
 			t.Fatalf("%s overlay changed the scene buffers", mode)
 		}
-		if got := ansi.Strip(r.ColoredSceneRows(0, 0, mode)[0]); !strings.HasPrefix(got, "+▌") {
+		if got := ansi.Strip(r.ColoredSceneRows(0, 0, mode, "quadrant")[0]); !strings.HasPrefix(got, "+▘") {
 			t.Fatalf("%s corner reticle = %q", mode, got)
 		}
+	}
+}
+
+func TestSubcellTextureOutputs(t *testing.T) {
+	for _, test := range []struct {
+		output SubcellOutput
+		glyph  rune
+	}{
+		{"half-block", '▀'},
+		{"quadrant", '▘'},
+		{"sextant", '\U0001FB00'},
+		{"braille", '⠁'},
+	} {
+		layout := test.output.layout()
+		src := image.NewNRGBA(image.Rect(2, 3, 2+layout.width, 3+layout.height))
+		src.SetNRGBA(2, 3, color.NRGBA{R: 255, A: 128})
+		view, err := TexturePreview(src, 1, 1, test.output, "truecolor")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ansi.Strip(view); got != string(test.glyph)+"\n" {
+			t.Errorf("%s encoded as %q, want %c", test.output, got, test.glyph)
+		}
+		if ansi.StringWidth(strings.TrimSuffix(view, "\n")) != 1 || !strings.Contains(view, "\x1b[38;2;128;0;0m") {
+			t.Errorf("%s failed cell width or alpha compositing: %q", test.output, view)
+		}
+	}
+}
+
+func TestPixelTextureProtocols(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 2, 1))
+	src.SetNRGBA(0, 0, color.NRGBA{R: 255, A: 128})
+	src.SetNRGBA(1, 0, color.NRGBA{B: 255, A: 255})
+	var out bytes.Buffer
+	if err := PixelTexturePreview(&out, src, 2, 1, "kitty"); err != nil {
+		t.Fatal(err)
+	}
+	const prefix = "\x1b_Ga=T,f=100,q=2,m=0;"
+	const suffix = "\x1b\\"
+	if !strings.HasPrefix(out.String(), prefix) || !strings.HasSuffix(out.String(), suffix) {
+		t.Fatalf("invalid Kitty frame %q", out.String())
+	}
+	payload := strings.TrimSuffix(strings.TrimPrefix(out.String(), prefix), suffix)
+	img, err := png.Decode(base64.NewDecoder(base64.StdEncoding, strings.NewReader(payload)))
+	if err != nil || img.Bounds() != src.Bounds() || img.At(0, 0) != src.At(0, 0) {
+		t.Fatalf("Kitty PNG failed to round-trip: %v", err)
+	}
+	out.Reset()
+	if err = PixelTexturePreview(&out, src, 2, 1, "sixel"); err != nil {
+		t.Fatal(err)
+	}
+	if want := "\x1bP0;0;0q\"1;1;2;1#3;2;0;0;100#32;2;66;0;0#3?@$#32@\x1b\\"; out.String() != want {
+		t.Fatalf("Sixel frame = %q, want %q", out.String(), want)
 	}
 }
