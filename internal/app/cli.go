@@ -23,6 +23,7 @@ type commandOptions struct {
 	memoryProfile         string
 	frameTrace            string
 	texturePreview        string
+	demoPreview           int
 	imageProtocol         string
 	hudPNG                string
 }
@@ -52,11 +53,12 @@ func readCommand(args []string, output io.Writer) (config.Settings, commandOptio
 	flags.IntVar(&settings.Workers, "workers", settings.Workers, "CPU rendering workers")
 	flags.IntVar(&settings.TileSize, "tile-size", settings.TileSize, "CPU tile size")
 	flags.StringVar(&options.imageProtocol, "image-protocol", "", "texture preview pixel protocol: kitty or sixel")
+	flags.IntVar(&options.demoPreview, "preview-demo", 0, fmt.Sprintf("render a texture preview of demo 1-%d and exit", len(demo.Presets)))
 	flags.StringVar(&options.texturePreview, "preview-texture", "", "display a PNG, JPEG, or GIF as terminal cells")
-	flags.BoolVar(&settings.ProceduralHUD, "procedural-hud", false, "generate a live HUD texture from the objective timer")
+	flags.BoolVar(&settings.ProceduralHUD, "procedural-hud", false, "generate a live HUD texture from game or simulation state")
 	flags.StringVar(&options.hudPNG, "write-hud-png", "", "write the generated HUD as a new PNG file")
-	flags.StringVar(&settings.HUDTexture, "hud-texture", "", "PNG, JPEG, or GIF overlay in the project viewport")
-	flags.BoolVar(&settings.SubcellSilhouettes, "subcell-silhouettes", false, "reconstruct subcell corners from scene depth in project viewports")
+	flags.StringVar(&settings.HUDTexture, "hud-texture", "", "PNG, JPEG, or GIF overlay in the viewport")
+	flags.BoolVar(&settings.SubcellSilhouettes, "subcell-silhouettes", false, "reconstruct subcell corners from scene depth")
 	flags.StringVar(&settings.OverlayOutput, "overlay-output", settings.OverlayOutput, "text, half-block, quadrant, sextant, or braille")
 	flags.StringVar(&settings.Color, "color", settings.Color, "auto, none, 16, 256, or truecolor")
 	flags.Float64Var(&settings.FOVX, "fov-x", settings.FOVX, "horizontal camera FOV value")
@@ -87,8 +89,14 @@ func readCommand(args []string, output io.Writer) (config.Settings, commandOptio
 			return settings, options, err
 		}
 	}
-	if options.imageProtocol != "" && (options.texturePreview == "" || (options.imageProtocol != "kitty" && options.imageProtocol != "sixel")) {
-		return settings, options, fmt.Errorf("-image-protocol requires -preview-texture and must be kitty or sixel")
+	if _, set := explicit["preview-demo"]; set && (options.demoPreview < 1 || options.demoPreview > len(demo.Presets)) {
+		return settings, options, fmt.Errorf("-preview-demo must be between 1 and %d", len(demo.Presets))
+	}
+	if options.demoPreview != 0 && (options.texturePreview != "" || options.hudPNG != "") {
+		return settings, options, fmt.Errorf("-preview-demo selects its own texture source")
+	}
+	if options.imageProtocol != "" && ((options.texturePreview == "" && options.demoPreview == 0) || (options.imageProtocol != "kitty" && options.imageProtocol != "sixel")) {
+		return settings, options, fmt.Errorf("-image-protocol requires -preview-texture or -preview-demo and must be kitty or sixel")
 	}
 	return settings, options, settings.Validate()
 }
@@ -104,6 +112,12 @@ func Run() {
 	}
 	if options.hudPNG != "" {
 		if err := writeHUDPNG(options.hudPNG); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+		return
+	}
+	if options.demoPreview != 0 {
+		if err := previewDemo(options.demoPreview-1, options.imageProtocol, settings, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 		}
 		return
@@ -210,7 +224,7 @@ func Run() {
 					return
 				}
 			}
-			if !runEngine(settings.Demo-1, runtimeConfig, settings.Physics, options.frameTrace) {
+			if !runEngine(settings.Demo-1, runtimeConfig, settings, options.frameTrace) {
 				break
 			}
 			updated, restart, err := editSettings(settings, options.path)

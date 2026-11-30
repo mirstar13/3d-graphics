@@ -18,6 +18,7 @@ import (
 // TerminalRenderer renders to a terminal using ANSI escape codes
 type TerminalRenderer struct {
 	latestPresentation  bool
+	previousDemoFrame   demoFrame
 	adaptiveGrid        frameGrid
 	cheapShading        bool
 	simulationStatus    engine.SimulationStatus
@@ -311,16 +312,24 @@ func (r *TerminalRenderer) Present() {
 		}
 
 	}
+	if !r.flushFrame() {
+		r.previousPresentation.valid = false
+	}
+	r.showDebugLine()
+}
+
+func (r *TerminalRenderer) flushFrame() bool {
+	builder := &r.presentBuffer
 	r.frameBytes = builder.Len()
 	var writeStart time.Time
 	if r.measureWrite {
 		writeStart = time.Now()
 	}
+	ok := true
 	if builder.Len() > 0 {
 		_, writeErr := r.Writer.Write(builder.Bytes())
-		if flushErr := r.Writer.Flush(); writeErr != nil || flushErr != nil {
-			r.previousPresentation.valid = false
-		}
+		flushErr := r.Writer.Flush()
+		ok = writeErr == nil && flushErr == nil
 	}
 	if r.measureWrite {
 		r.writeTime = time.Since(writeStart)
@@ -331,7 +340,7 @@ func (r *TerminalRenderer) Present() {
 		r.measuredFPS = 1 / now.Sub(r.lastPresent).Seconds()
 	}
 	r.lastPresent = now
-	r.showDebugLine()
+	return ok
 }
 
 // FrameOutput reports encoded bytes and, when enabled, the framebuffer write duration.

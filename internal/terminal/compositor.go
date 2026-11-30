@@ -31,8 +31,9 @@ func blendMask(samples *[8]engine.Color, ink engine.Color, mask image.Rectangle,
 }
 
 type SceneOverlays struct {
-	Texture     *TexturePatch
-	Silhouettes bool
+	Texture        *TexturePatch
+	Silhouettes    bool
+	preserveGlyphs bool
 }
 
 func composeCell(base engine.Color, corner int, edge engine.Color, texture *textureCell, reticle *overlayCell, layout subcellLayout) subcellColor {
@@ -220,7 +221,9 @@ func (r *TerminalRenderer) ColoredSceneRows(x, y int, mode string, output Subcel
 						previous = code
 					}
 				}
-				glyph = engine.FILLED_CHAR
+				if !options.preserveGlyphs {
+					glyph = engine.FILLED_CHAR
+				}
 			}
 			out.WriteRune(glyph)
 		}

@@ -55,6 +55,10 @@ func previewTexture(path, protocol string, settings config.Settings, out *os.Fil
 	if err != nil {
 		return err
 	}
+	return outputTexture(src, protocol, settings, out, 0, 0)
+}
+
+func outputTexture(src image.Image, protocol string, settings config.Settings, out *os.File, columns, rows int) error {
 	w, h := src.Bounds().Dx(), src.Bounds().Dy()
 	if protocol != "" {
 		const maxSide = 768
@@ -65,7 +69,20 @@ func previewTexture(path, protocol string, settings config.Settings, out *os.Fil
 	if err != nil {
 		return err
 	}
-	columns, rows := 80, 24
+	if columns == 0 || rows == 0 {
+		columns, rows = texturePreviewGrid(settings, out)
+		columns, rows = terminal.FitTexture(src, columns, rows)
+	}
+	view, err := terminal.TexturePreview(src, columns, rows, terminal.SubcellOutput(settings.OverlayOutput), mode)
+	if err != nil {
+		return err
+	}
+	_, err = io.WriteString(out, view)
+	return err
+}
+
+func texturePreviewGrid(settings config.Settings, out *os.File) (columns, rows int) {
+	columns, rows = 80, 24
 	if w, h, err := term.GetSize(int(out.Fd())); err == nil {
 		columns, rows = max(1, w-1), max(1, h-1)
 	}
@@ -77,12 +94,5 @@ func previewTexture(path, protocol string, settings config.Settings, out *os.Fil
 			rows = min(rows, settings.Height)
 		}
 	}
-	columns, rows = min(columns, 256), min(rows, 128)
-	columns, rows = terminal.FitTexture(src, columns, rows)
-	view, err := terminal.TexturePreview(src, columns, rows, terminal.SubcellOutput(settings.OverlayOutput), mode)
-	if err != nil {
-		return err
-	}
-	_, err = io.WriteString(out, view)
-	return err
+	return min(columns, 256), min(rows, 128)
 }

@@ -14,6 +14,15 @@ type SubcellOutput string
 
 var SubcellOutputs = []string{"text", "half-block", "quadrant", "sextant", "braille"}
 
+// SampleGrid reports the independent color samples used by one output cell.
+func (o SubcellOutput) SampleGrid() (columns, rows int) {
+	if o == "text" {
+		return 1, 1
+	}
+	layout := o.layout()
+	return layout.width, layout.height
+}
+
 type subcellLayout struct {
 	width, height int
 	glyph         func(int) rune

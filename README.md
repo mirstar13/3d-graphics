@@ -446,8 +446,20 @@ with alpha. Sixel uses a 64-color RGB palette. Select a pixel protocol your
 terminal supports. Pixel protocols are available in the standalone preview.
 Switch Room replays also accept `-overlay-output` on the Go benchmark command.
 
-To place an image over the top-right of the project viewport, pass
-`-hud-texture path/to/hud.png` when launching the editor or player.
+Use `-preview-demo N` to render the opening frame of any built-in demo
+through these same encoders. Scene numbers follow the launcher. The preview
+renders a separate sample for each glyph position, or square pixels for Kitty
+and Sixel, before writing the result to the terminal.
+
+```sh
+go run . -preview-demo 3 -overlay-output braille -color truecolor
+go run . -preview-demo 7 -image-protocol kitty
+go run . -preview-demo 4 -image-protocol sixel
+```
+
+To place an image over the top-right of the viewport, pass
+`-hud-texture path/to/hud.png` when launching the editor, a player, or a live
+demo.
 Opaque cells cache the fitted glyph and colors. Transparent cells blend their
 cached samples with the current scene. The patch fits within 16×8 cells.
 
@@ -462,7 +474,8 @@ subcell glyph format and need color output. To persist them, set
 `hud_texture` and `subcell_silhouettes` in the renderer YAML.
 
 Use the included `hud.png` for a static patch, or pass `-procedural-hud` to
-draw the objective timer from code each time a visible segment changes.
+draw the objective timer from code each time a visible segment changes. In
+live demos, the generated panel reflects whether the simulation is paused.
 `-write-hud-png` exports the generated design to a new PNG file.
 
 ```sh

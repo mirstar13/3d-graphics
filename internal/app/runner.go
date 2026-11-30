@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"image"
 	"os"
 	"os/signal"
 	"time"
@@ -12,7 +13,7 @@ import (
 	"github.com/mirstar13/go-3d-graphics/internal/terminal"
 )
 
-func runEngine(demoType int, config engine.EngineConfig, physicsSettings settingsconfig.PhysicsSettings, tracePath string) bool {
+func runEngine(demoType int, config engine.EngineConfig, settings settingsconfig.Settings, tracePath string) bool {
 	adapter, err := createBackend(config)
 	if err != nil {
 		fmt.Println(err)
@@ -22,6 +23,20 @@ func runEngine(demoType int, config engine.EngineConfig, physicsSettings setting
 	orientation := adapter.Orientation
 	baseRenderer.SetUseColor(config.UseColor)
 	baseRenderer.SetShowDebugInfo(config.ShowDebugInfo)
+
+	tr, isTerminal := baseRenderer.(*terminal.TerminalRenderer)
+	output := terminal.SubcellOutput(settings.OverlayOutput)
+	var overlays terminal.SceneOverlays
+	var hudCache terminal.HUDTextureCache
+	useOverlays := isTerminal && config.UseColor && output != "text" && (settings.HUDTexture != "" || settings.ProceduralHUD || settings.SubcellSilhouettes)
+	if useOverlays {
+		patch, err := loadHUDTexture(settings.HUDTexture, output)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return false
+		}
+		overlays = terminal.SceneOverlays{Texture: patch, Silhouettes: settings.SubcellSilhouettes}
+	}
 
 	// Frame timings are collected only when enabled.
 	var profiler *engine.Profiler
@@ -62,23 +77,12 @@ func runEngine(demoType int, config engine.EngineConfig, physicsSettings setting
 	}
 	defer inputManager.Stop()
 
-	// Create scene
-	scene := engine.NewScene()
-
-	// Configure camera
-	demo.ConfigureCamera(scene.Camera, demoType, orientation)
-	scene.Camera.FOV.X = config.FOVX
-	scene.Camera.FOV.Y = config.FOVY
+	scene, lightingSystem := buildDemoScene(demoType, orientation, config)
 	finalRenderer.SetCamera(scene.Camera)
-
-	// Setup lighting
-	lightingSystem := demo.SetupLighting(scene.Camera, demoType)
 	finalRenderer.SetLightingSystem(lightingSystem)
 	if tr, ok := baseRenderer.(*terminal.TerminalRenderer); ok && !demo.PresetAt(demoType).Shadows {
 		tr.ShadowRenderer = nil
 	}
-
-	demo.BuildScene(scene, demoType)
 
 	cameraController := engine.NewCameraController(scene.Camera)
 	demo.ConfigureCameraController(cameraController, demoType)
@@ -90,9 +94,9 @@ func runEngine(demoType int, config engine.EngineConfig, physicsSettings setting
 	}
 
 	fps := config.FPS
-	var presentLatest func()
+	var presentLatest func(terminal.SceneOverlays)
 	var presentationBehind func(time.Duration) bool
-	tr, isTerminal := baseRenderer.(*terminal.TerminalRenderer)
+
 	adaptive := isTerminal && os.Getenv("GRAPHICS_ADAPTIVE_QUALITY") == "1"
 	var quality terminal.AdaptiveQuality
 	var work time.Duration
@@ -100,10 +104,10 @@ func runEngine(demoType int, config engine.EngineConfig, physicsSettings setting
 	if adaptive {
 		presentation := tr.StartLatestPresentation()
 		defer presentation.Close()
-		presentLatest = func() { tr.QueuePresentation(presentation) }
+		presentLatest = func(frameOverlays terminal.SceneOverlays) { tr.QueuePresentation(presentation, output, frameOverlays) }
 		presentationBehind = presentation.Behind
 	}
-	simulation, err := newConfiguredSimulation(scene, lightingSystem, demoType, physicsSettings)
+	simulation, err := newConfiguredSimulation(scene, lightingSystem, demoType, settings.Physics)
 	if err != nil {
 		fmt.Printf("Failed to initialize simulation: %v\n", err)
 		return false
@@ -198,6 +202,16 @@ func runEngine(demoType int, config engine.EngineConfig, physicsSettings setting
 			rasterStart = time.Now()
 		}
 		simulation.prepareRender()
+		frameOverlays := overlays
+		if useOverlays && settings.ProceduralHUD {
+			segments := hudSegments
+			if simulation.world.Stats().Paused {
+				segments = 0
+			}
+			frameOverlays.Texture = hudCache.Resolve(uint64(segments), output, func() image.Image {
+				return drawHUD(segments)
+			})
+		}
 		if adaptive {
 			next := [4]int{tr.Width, tr.Height, tr.OffsetX, tr.OffsetY}
 			if next != layout {
@@ -206,6 +220,7 @@ func runEngine(demoType int, config engine.EngineConfig, physicsSettings setting
 			}
 			budget := time.Duration(float64(time.Second) / fps)
 			tier := quality.Update(scene.Camera, work, presentationBehind(budget), budget)
+			frameOverlays.Silhouettes = frameOverlays.Silhouettes && tier != terminal.ReducedGrid
 			tr.RenderQuality(tier, func() { finalRenderer.RenderScene(scene) })
 		} else {
 			finalRenderer.RenderScene(scene)
@@ -230,8 +245,10 @@ func runEngine(demoType int, config engine.EngineConfig, physicsSettings setting
 		}
 		finalRenderer.EndFrame()
 		if adaptive {
-			presentLatest()
+			presentLatest(frameOverlays)
 			work = time.Since(now)
+		} else if useOverlays {
+			tr.PresentDemoOverlay(output, frameOverlays)
 		} else {
 			finalRenderer.Present()
 		}
